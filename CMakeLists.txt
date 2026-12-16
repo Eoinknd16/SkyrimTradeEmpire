@@ -32,6 +32,9 @@ set(SOURCES
 	src/Shops.cpp
 	src/Menus.cpp
 	src/Serialization.cpp
+	src/Coop.cpp
+	src/Net.cpp
+	src/ItemCodec.cpp
 )
 
 add_commonlibsse_plugin(${PROJECT_NAME}

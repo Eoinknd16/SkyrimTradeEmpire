@@ -1,5 +1,6 @@
 #include "Shops.h"
 
+#include "Coop.h"
 #include "Menus.h"
 #include "Notify.h"
 #include "Settings.h"
@@ -19,15 +20,6 @@ namespace ECO::Shops
 		std::uint32_t g_openStockShop{ 0 };
 
 		RE::TESDataHandler* Data() { return RE::TESDataHandler::GetSingleton(); }
-
-		RE::TESBoundObject* StallBase()
-		{
-			auto* handler = Data();
-			// The typed LookupForm<T> only matches an exact form type, and TESBoundObject isn't one,
-			// so look the form up untyped and cast.
-			auto* form = handler ? handler->LookupForm(kStallBaseLocal, kPluginFile) : nullptr;
-			return form ? form->As<RE::TESBoundObject>() : nullptr;
-		}
 
 		RE::TESObjectREFR* ChestInSlot(std::uint32_t a_slot)
 		{
@@ -103,6 +95,7 @@ namespace ECO::Shops
 				Notify(returned.size() == 1 ? returned.front() :
 				                              std::format("{} items can't be sold here and went back to your inventory", returned.size()));
 			}
+			Coop::MarkDirty(shop->uid);
 		}
 
 		void ActivateLater(RE::TESObjectREFR* a_ref)
@@ -199,10 +192,19 @@ namespace ECO::Shops
 					return RE::BSEventNotifyControl::kContinue;
 				}
 				SKSE::GetTaskInterface()->AddTask([refID = a_event->objectActivated->GetFormID()]() {
-					if (auto* shop = State::Get().ShopForCounter(refID)) {
+					auto& state = State::Get();
+					if (auto* shop = state.ShopForCounter(refID)) {
 						Menus::OpenShop(shop->id);
+						return;
+					}
+					auto* remote = state.RemoteForCounter(refID);
+					if (!remote) {
+						remote = Coop::RemoteNear(RE::TESForm::LookupByID<RE::TESObjectREFR>(refID));
+					}
+					if (remote) {
+						Menus::OpenRemoteShop(remote->uid);
 					} else {
-						Notify("This market stall isn't yours");
+						Notify("This market stall belongs to someone else");
 					}
 				});
 				return RE::BSEventNotifyControl::kContinue;
@@ -241,6 +243,15 @@ namespace ECO::Shops
 				SKSE::log::warn("{}: its stall is gone from the world; use the menu key to manage it", ShopTitle(shop));
 			}
 		}
+	}
+
+	RE::TESBoundObject* StallBase()
+	{
+		auto* handler = Data();
+		// The typed LookupForm<T> only matches an exact form type, and TESBoundObject isn't one,
+		// so look the form up untyped and cast.
+		auto* form = handler ? handler->LookupForm(kStallBaseLocal, kPluginFile) : nullptr;
+		return form ? form->As<RE::TESBoundObject>() : nullptr;
 	}
 
 	RE::TESObjectREFR* StockChest(const Shop& a_shop)
@@ -416,12 +427,14 @@ namespace ECO::Shops
 
 		Shop shop;
 		shop.id = state.nextShopId++;
+		shop.uid = NewUid();
 		shop.tier = Tier::Stall;
 		shop.hold = a_hold;
 		shop.counterRef = counter->GetFormID();
 		shop.stockSlot = *slot;
 		shop.openedDay = Simulation::CurrentHour() / 24;
 		state.shops.push_back(shop);
+		Coop::MarkDirty(shop.uid);
 		state.AddLedger(Simulation::CurrentHour(), shop.id, -kStallPermit, "Bought a market stall permit");
 		Notify(std::format("You set up a market stall in {}. Use it to stock it and set prices.", CityName(a_hold)));
 		SKSE::log::info("Stall {} set up in {} (counter {:08X}, slot {})", shop.id, CityName(a_hold), shop.counterRef, *slot);
@@ -494,6 +507,7 @@ namespace ECO::Shops
 			counter->SetDelete(true);
 		}
 		const auto title = ShopTitle(*shop);
+		Coop::ShopClosed(shop->uid);
 		state.AddLedger(Simulation::CurrentHour(), shop->id, std::max(payout, 0), "Packed up the stall");
 		std::erase_if(state.shops, [a_shopId](const Shop& s) { return s.id == a_shopId; });
 		Notify(payout > 0 ? std::format("You packed up your {} and collected {} gold", title, payout) :

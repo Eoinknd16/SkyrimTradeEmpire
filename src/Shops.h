@@ -16,6 +16,7 @@ namespace ECO::Shops
 	// Call after a save loads or a new game starts.
 	void OnGameReady();
 
+	RE::TESBoundObject* StallBase();
 	RE::TESObjectREFR* StockChest(const Shop& a_shop);
 	RE::TESObjectREFR* Counter(const Shop& a_shop);
 	bool               IsTending(const Shop& a_shop);

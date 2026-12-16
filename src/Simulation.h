@@ -1,5 +1,7 @@
 #pragma once
 
+#include "State.h"
+
 // The economy clock: NPC sales every game hour, then daily and weekly upkeep.
 namespace ECO::Simulation
 {
@@ -12,6 +14,9 @@ namespace ECO::Simulation
 
 	// Call after a save loads or a new game starts.
 	void OnGameReady();
+
+	// Books a sale: gold into the till, this week's sales, reputation, rank XP and the ledger.
+	void RecordSale(Shop& a_shop, std::int32_t a_gold, std::uint32_t a_hour, std::string a_ledgerText);
 
 	// Pauses the clock while a save is loading.
 	void SetInGame(bool a_inGame);

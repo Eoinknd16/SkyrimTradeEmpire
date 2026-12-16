@@ -1,5 +1,6 @@
 #include "Simulation.h"
 
+#include "Coop.h"
 #include "Notify.h"
 #include "Settings.h"
 #include "Shops.h"
@@ -154,19 +155,10 @@ namespace ECO::Simulation
 						items.erase(it);
 					}
 
-					a_shop.till += price;
-					a_shop.weekSales += price;
-					a_shop.lifetimeSales += price;
 					a_shop.customersToday += 1;
-					a_shop.repProgress += price;
-					while (a_shop.repProgress >= 500) {  // +1 reputation per 500 gold sold
-						a_shop.repProgress -= 500;
-						AddReputation(a_shop, 1.0f);
-					}
-					AddXP(price);
-
 					const auto what = quantity > 1 ? std::format("{} x{}", name, quantity) : name;
-					state.AddLedger(a_hour, a_shop.id, price, std::format("Sold {}", what));
+					RecordSale(a_shop, price, a_hour, std::format("Sold {}", what));
+					Coop::MarkDirty(a_shop.uid);
 					if (a_tending && Settings::Get().saleNotifications) {
 						Notify(std::format("Sold {} for {} gold", what, GoldText(price)));
 					} else {
@@ -260,6 +252,20 @@ namespace ECO::Simulation
 		}
 	}
 
+	void RecordSale(Shop& a_shop, std::int32_t a_gold, std::uint32_t a_hour, std::string a_ledgerText)
+	{
+		a_shop.till += a_gold;
+		a_shop.weekSales += a_gold;
+		a_shop.lifetimeSales += a_gold;
+		a_shop.repProgress += a_gold;
+		while (a_shop.repProgress >= 500) {  // +1 reputation per 500 gold sold
+			a_shop.repProgress -= 500;
+			AddReputation(a_shop, 1.0f);
+		}
+		AddXP(a_gold);
+		State::Get().AddLedger(a_hour, a_shop.id, a_gold, std::move(a_ledgerText));
+	}
+
 	std::uint32_t CurrentHour()
 	{
 		auto* calendar = RE::Calendar::GetSingleton();
@@ -283,6 +289,8 @@ namespace ECO::Simulation
 		if (!ui || ui->GameIsPaused() || !player || !player->Is3DLoaded()) {
 			return;
 		}
+
+		Coop::Tick();
 
 		auto&      state = State::Get();
 		const auto now = CurrentHour();

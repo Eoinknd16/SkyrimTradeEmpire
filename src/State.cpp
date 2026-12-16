@@ -8,6 +8,24 @@ namespace ECO
 		return it != shops.end() ? std::addressof(*it) : nullptr;
 	}
 
+	Shop* State::FindShopByUid(std::uint64_t a_uid)
+	{
+		const auto it = std::ranges::find(shops, a_uid, &Shop::uid);
+		return a_uid && it != shops.end() ? std::addressof(*it) : nullptr;
+	}
+
+	RemoteShop* State::FindRemote(std::uint64_t a_uid)
+	{
+		const auto it = std::ranges::find(remoteShops, a_uid, &RemoteShop::uid);
+		return a_uid && it != remoteShops.end() ? std::addressof(*it) : nullptr;
+	}
+
+	RemoteShop* State::RemoteForCounter(RE::FormID a_counterRef)
+	{
+		const auto it = std::ranges::find(remoteShops, a_counterRef, &RemoteShop::counterRef);
+		return a_counterRef && it != remoteShops.end() ? std::addressof(*it) : nullptr;
+	}
+
 	Shop* State::ShopForCounter(RE::FormID a_counterRef)
 	{
 		if (a_counterRef == 0) {
@@ -56,6 +74,23 @@ namespace ECO
 	{
 		const auto price = static_cast<double>(std::max(a_value, 0)) * a_shop.markupPercent / 100.0;
 		return std::max<std::int32_t>(1, static_cast<std::int32_t>(std::lround(price)));
+	}
+
+	std::int32_t PartyPrice(const Shop& a_shop, std::int32_t a_value)
+	{
+		const auto price = static_cast<double>(ShopPrice(a_shop, a_value)) * (100 - std::clamp(a_shop.partyDiscount, 0, 90)) / 100.0;
+		return std::max<std::int32_t>(1, static_cast<std::int32_t>(std::lround(price)));
+	}
+
+	std::uint64_t NewUid()
+	{
+		static std::mt19937_64 rng{ (static_cast<std::uint64_t>(std::random_device{}()) << 32) ^ std::random_device{}() ^
+			static_cast<std::uint64_t>(std::chrono::steady_clock::now().time_since_epoch().count()) };
+		std::uint64_t id = 0;
+		while (id == 0) {
+			id = rng();
+		}
+		return id;
 	}
 
 	std::string ShopTitle(const Shop& a_shop)

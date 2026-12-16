@@ -7,4 +7,6 @@ namespace ECO::Menus
 	void OpenFromHotkey();
 	// Activating your stall, or picking it from the menu.
 	void OpenShop(std::uint32_t a_shopId);
+	// Activating a party member's stall.
+	void OpenRemoteShop(std::uint64_t a_uid);
 }

@@ -8,7 +8,7 @@ namespace ECO::Serialization
 	{
 		constexpr std::uint32_t kUniqueID = 'ECON';
 		constexpr std::uint32_t kRecordState = 'ESTA';
-		constexpr std::uint32_t kStateVersion = 1;
+		constexpr std::uint32_t kStateVersion = 2;  // 2: shop uid + party discount, party shops, purchases
 
 		template <class T>
 		bool Write(SKSE::SerializationInterface* a_intfc, const T& a_value)
@@ -71,6 +71,8 @@ namespace ECO::Serialization
 				Write(a_intfc, shop.customersToday);
 				Write(a_intfc, shop.awaySales);
 				Write(a_intfc, shop.awayItems);
+				Write(a_intfc, shop.uid);
+				Write(a_intfc, shop.partyDiscount);
 			}
 
 			Write(a_intfc, static_cast<std::uint32_t>(state.ledger.size()));
@@ -80,12 +82,54 @@ namespace ECO::Serialization
 				Write(a_intfc, line.gold);
 				WriteString(a_intfc, line.text);
 			}
-			SKSE::log::info("Saved {} shop(s), {} ledger line(s)", state.shops.size(), state.ledger.size());
+
+			Write(a_intfc, static_cast<std::uint32_t>(state.remoteShops.size()));
+			for (const auto& shop : state.remoteShops) {
+				Write(a_intfc, shop.uid);
+				Write(a_intfc, shop.rev);
+				WriteString(a_intfc, shop.owner);
+				WriteString(a_intfc, shop.title);
+				Write(a_intfc, static_cast<std::uint8_t>(shop.hold));
+				Write(a_intfc, static_cast<std::uint8_t>(shop.tier));
+				Write(a_intfc, shop.markupPercent);
+				Write(a_intfc, shop.partyDiscount);
+				WriteString(a_intfc, shop.world);
+				Write(a_intfc, shop.position.x);
+				Write(a_intfc, shop.position.y);
+				Write(a_intfc, shop.position.z);
+				Write(a_intfc, shop.angle);
+				Write(a_intfc, shop.counterRef);
+				Write(a_intfc, static_cast<std::uint32_t>(shop.stock.size()));
+				for (const auto& listing : shop.stock) {
+					WriteString(a_intfc, listing.key);
+					Write(a_intfc, listing.count);
+					Write(a_intfc, listing.price);
+				}
+			}
+
+			Write(a_intfc, static_cast<std::uint32_t>(state.pending.size()));
+			for (const auto& p : state.pending) {
+				Write(a_intfc, p.id);
+				Write(a_intfc, p.shopUid);
+				WriteString(a_intfc, p.key);
+				Write(a_intfc, p.count);
+				Write(a_intfc, p.paid);
+			}
+
+			Write(a_intfc, static_cast<std::uint32_t>(state.applied.size()));
+			for (const auto id : state.applied) {
+				Write(a_intfc, id);
+			}
+			Write(a_intfc, static_cast<std::uint32_t>(state.closedShops.size()));
+			for (const auto id : state.closedShops) {
+				Write(a_intfc, id);
+			}
+			SKSE::log::info("Saved {} shop(s), {} party shop(s), {} pending purchase(s)", state.shops.size(), state.remoteShops.size(), state.pending.size());
 		}
 
 		bool LoadState(SKSE::SerializationInterface* a_intfc, std::uint32_t a_version)
 		{
-			if (a_version != kStateVersion) {
+			if (a_version < 1 || a_version > kStateVersion) {
 				SKSE::log::warn("Save data version {} isn't supported", a_version);
 				return false;
 			}
@@ -112,6 +156,9 @@ namespace ECO::Serialization
 					!Read(a_intfc, shop.awayItems)) {
 					return false;
 				}
+				if (a_version >= 2 && (!Read(a_intfc, shop.uid) || !Read(a_intfc, shop.partyDiscount))) {
+					return false;
+				}
 				shop.tier = static_cast<Tier>(tier);
 				shop.hold = static_cast<Hold>(std::min<std::uint8_t>(hold, static_cast<std::uint8_t>(kHoldCount) - 1));
 				// Placed stalls are created references (0xFF......); load-order-dependent IDs get fixed up.
@@ -133,6 +180,73 @@ namespace ECO::Serialization
 			}
 			while (state.ledger.size() > kLedgerMax) {
 				state.ledger.pop_front();
+			}
+			if (a_version < 2) {
+				return true;  // shop uids are filled in by Coop::OnGameReady
+			}
+
+			std::uint32_t remoteCount{};
+			if (!Read(a_intfc, remoteCount) || remoteCount > 1000) {
+				return false;
+			}
+			for (std::uint32_t i = 0; i < remoteCount; ++i) {
+				RemoteShop   shop;
+				std::uint8_t hold{}, tier{};
+				std::uint32_t stockCount{};
+				if (!Read(a_intfc, shop.uid) || !Read(a_intfc, shop.rev) || !ReadString(a_intfc, shop.owner) ||
+					!ReadString(a_intfc, shop.title) || !Read(a_intfc, hold) || !Read(a_intfc, tier) ||
+					!Read(a_intfc, shop.markupPercent) || !Read(a_intfc, shop.partyDiscount) || !ReadString(a_intfc, shop.world) ||
+					!Read(a_intfc, shop.position.x) || !Read(a_intfc, shop.position.y) || !Read(a_intfc, shop.position.z) ||
+					!Read(a_intfc, shop.angle) || !Read(a_intfc, shop.counterRef) || !Read(a_intfc, stockCount) || stockCount > 5000) {
+					return false;
+				}
+				shop.hold = static_cast<Hold>(std::min<std::uint8_t>(hold, static_cast<std::uint8_t>(kHoldCount) - 1));
+				shop.tier = static_cast<Tier>(std::min<std::uint8_t>(tier, 3));
+				RE::FormID resolved{};
+				shop.counterRef = (shop.counterRef != 0 && a_intfc->ResolveFormID(shop.counterRef, resolved)) ? resolved : 0;
+				for (std::uint32_t j = 0; j < stockCount; ++j) {
+					Listing listing;
+					if (!ReadString(a_intfc, listing.key) || !Read(a_intfc, listing.count) || !Read(a_intfc, listing.price)) {
+						return false;
+					}
+					shop.stock.push_back(std::move(listing));
+				}
+				state.remoteShops.push_back(std::move(shop));
+			}
+
+			std::uint32_t pendingCount{};
+			if (!Read(a_intfc, pendingCount) || pendingCount > 10000) {
+				return false;
+			}
+			for (std::uint32_t i = 0; i < pendingCount; ++i) {
+				PendingPurchase p;
+				if (!Read(a_intfc, p.id) || !Read(a_intfc, p.shopUid) || !ReadString(a_intfc, p.key) || !Read(a_intfc, p.count) || !Read(a_intfc, p.paid)) {
+					return false;
+				}
+				state.pending.push_back(std::move(p));
+			}
+
+			std::uint32_t appliedCount{};
+			if (!Read(a_intfc, appliedCount) || appliedCount > 100000) {
+				return false;
+			}
+			for (std::uint32_t i = 0; i < appliedCount; ++i) {
+				std::uint64_t id{};
+				if (!Read(a_intfc, id)) {
+					return false;
+				}
+				state.applied.push_back(id);
+			}
+			std::uint32_t closedCount{};
+			if (!Read(a_intfc, closedCount) || closedCount > 10000) {
+				return false;
+			}
+			for (std::uint32_t i = 0; i < closedCount; ++i) {
+				std::uint64_t id{};
+				if (!Read(a_intfc, id)) {
+					return false;
+				}
+				state.closedShops.push_back(id);
 			}
 			return true;
 		}

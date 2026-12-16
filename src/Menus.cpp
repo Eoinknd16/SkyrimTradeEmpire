@@ -1,5 +1,6 @@
 #include "Menus.h"
 
+#include "Coop.h"
 #include "Notify.h"
 #include "Shops.h"
 #include "Simulation.h"
@@ -63,6 +64,9 @@ namespace ECO::Menus
 			text += std::format("\nIn stock: {} item{}", stock, stock == 1 ? "" : "s");
 			text += std::format("\nSold this week: {} gold", GoldText(a_shop.weekSales));
 			text += std::format("\nReputation: {}   Prices: {}% of value", static_cast<int>(a_shop.reputation), a_shop.markupPercent);
+			if (a_shop.partyDiscount > 0) {
+				text += std::format("\nParty discount: {}%", a_shop.partyDiscount);
+			}
 			text += "\n" + RankLine();
 			return text;
 		}
@@ -104,6 +108,34 @@ namespace ECO::Menus
 			}
 		}
 
+		void ShowDiscount(std::uint32_t a_shopId)
+		{
+			const auto* shop = State::Get().FindShop(a_shopId);
+			if (!shop) {
+				return;
+			}
+			static constexpr std::array<std::int32_t, 4> kOptions{ 0, 10, 25, 50 };
+			std::vector<std::string> buttons;
+			for (const auto percent : kOptions) {
+				buttons.push_back(std::format("{}%{}", percent, percent == shop->partyDiscount ? " (current)" : ""));
+			}
+			buttons.emplace_back("Back");
+			const std::string body =
+				"Party discount\n\n"
+				"How much less party members pay when they buy from your shop in Skyrim Together. "
+				"NPC customers always pay the full price.";
+			Show(body, buttons, [a_shopId](std::uint8_t a_button) {
+				if (a_button < kOptions.size()) {
+					if (auto* s = State::Get().FindShop(a_shopId)) {
+						s->partyDiscount = kOptions[a_button];
+						Coop::MarkDirty(s->uid);
+						Notify(std::format("Party discount set to {}%", s->partyDiscount));
+					}
+				}
+				OpenShop(a_shopId);
+			});
+		}
+
 		void ShowPrices(std::uint32_t a_shopId)
 		{
 			const auto* shop = State::Get().FindShop(a_shopId);
@@ -115,6 +147,7 @@ namespace ECO::Menus
 			for (const auto percent : kOptions) {
 				buttons.push_back(std::format("{}%{}", percent, percent == shop->markupPercent ? " (current)" : ""));
 			}
+			buttons.push_back(std::format("Party discount ({}%)", shop->partyDiscount));
 			buttons.emplace_back("Back");
 			const std::string body =
 				"Set your prices as a percentage of what items are worth.\n\n"
@@ -123,8 +156,12 @@ namespace ECO::Menus
 				if (a_button < kOptions.size()) {
 					if (auto* s = State::Get().FindShop(a_shopId)) {
 						s->markupPercent = kOptions[a_button];
+						Coop::MarkDirty(s->uid);
 						Notify(std::format("Prices set to {}% of value", s->markupPercent));
 					}
+				} else if (a_button == kOptions.size()) {
+					ShowDiscount(a_shopId);
+					return;
 				}
 				OpenShop(a_shopId);
 			});
@@ -207,6 +244,31 @@ namespace ECO::Menus
 					break;
 				}
 			});
+	}
+
+	void OpenRemoteShop(std::uint64_t a_uid)
+	{
+		const auto* shop = State::Get().FindRemote(a_uid);
+		if (!shop) {
+			return;
+		}
+		std::int32_t items = 0;
+		for (const auto& listing : shop->stock) {
+			items += listing.count;
+		}
+		std::string body = Coop::RemoteTitle(*shop) + "\n\n";
+		body += std::format("In stock: {} item{}\n", items, items == 1 ? "" : "s");
+		body += std::format("Prices: {}% of value", shop->markupPercent);
+		if (shop->partyDiscount > 0) {
+			body += std::format(", less a {}% party discount", shop->partyDiscount);
+		}
+		body += "\n\nTaking an item out of the shop buys it. The price is charged then and shown in a message. "
+		        "The gold goes to the owner, even if they're offline.";
+		Show(body, { "Browse", "Close" }, [a_uid](std::uint8_t a_button) {
+			if (a_button == 0) {
+				Coop::Browse(a_uid);
+			}
+		});
 	}
 
 	void OpenFromHotkey()

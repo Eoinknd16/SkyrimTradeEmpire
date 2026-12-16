@@ -8,6 +8,8 @@
 - 0x810+ REFR  Stock chests, one per shop slot (STOCK_SLOTS of them). Shops keep their
                stock in a real chest so the game saves it and the normal container menu
                works for stocking.
+- 0x820  REFR  The browse chest: a party member's shop is copied into it while you
+               browse it in Skyrim Together (taking an item out buys it).
 
 The plugin is ESL-flagged, so it doesn't use a load order slot. Record layouts follow
 xEdit's definitions (wbDefinitionsTES5.pas). Same approach as TogetherSync's make_esp.py.
@@ -28,6 +30,7 @@ CHEST_BASE_ID = (SELF_INDEX << 24) | 0x802
 STORAGE_CELL_ID = (SELF_INDEX << 24) | 0x803
 FIRST_CHEST_REF = 0x810                  # the DLL looks these up as "TradeEmpire.esp|810" and up
 STOCK_SLOTS = 8                          # must match Shops.cpp kStockSlots
+MIRROR_CHEST_REF = 0x820                 # Coop.cpp kMirrorChestLocal
 PLAYER_REF = 0x00000014                  # Skyrim.esm "Player" reference (master index 0)
 FORM_VERSION = 44                        # Skyrim SE records
 
@@ -120,10 +123,10 @@ def chest_base():
     ]))
 
 
-def chest_ref(index):
-    form_id = (SELF_INDEX << 24) | (FIRST_CHEST_REF + index)
+def chest_ref(index, local_id=None, editor_id=None):
+    form_id = (SELF_INDEX << 24) | (local_id if local_id is not None else FIRST_CHEST_REF + index)
     return record("REFR", form_id, b"".join([
-        subrecord("EDID", zstring(f"{PLUGIN_NAME}_StockChest{index + 1:02d}")),
+        subrecord("EDID", zstring(editor_id or f"{PLUGIN_NAME}_StockChest{index + 1:02d}")),
         subrecord("NAME", struct.pack("<I", CHEST_BASE_ID)),
         subrecord("DATA", struct.pack("<6f", 100.0 * index, 0, 0, 0, 0, 0)),
     ]), flags=0x400)                                     # persistent, so it always exists
@@ -136,6 +139,7 @@ def storage_cell_tree():
         subrecord("DATA", struct.pack("<H", 0x0001)),    # interior
     ]))
     refs = [chest_ref(i) for i in range(STOCK_SLOTS)]
+    refs.append(chest_ref(STOCK_SLOTS, MIRROR_CHEST_REF, PLUGIN_NAME + "_BrowseChest"))
     obj = STORAGE_CELL_ID & 0xFFFFFF
     persistent = typed_group(struct.pack("<I", STORAGE_CELL_ID), 8, refs)
     children = typed_group(struct.pack("<I", STORAGE_CELL_ID), 6, [persistent])
@@ -145,7 +149,7 @@ def storage_cell_tree():
 
 
 def header(num_records):
-    next_id = FIRST_CHEST_REF + STOCK_SLOTS
+    next_id = MIRROR_CHEST_REF + 1
     payload = subrecord("HEDR", struct.pack("<fII", 1.71, num_records, next_id))
     payload += subrecord("CNAM", zstring("Eoinknd16"))
     payload += subrecord("SNAM", zstring("Player shops and a living economy"))
@@ -161,9 +165,9 @@ def build():
     containers = group("CONT", [chest_base()])
     quests = group("QUST", [quest()])
     cells = storage_cell_tree()
-    # Records (ACTI, CONT, QUST, CELL, refs) + groups (4 top-level + block, sub-block,
+    # Records (ACTI, CONT, QUST, CELL, stock chests, browse chest) + groups (4 top-level + block, sub-block,
     # cell children, persistent children).
-    num_records = 4 + STOCK_SLOTS + 4 + 4
+    num_records = 4 + STOCK_SLOTS + 1 + 4 + 4
     return header(num_records) + activators + containers + quests + cells
 
 

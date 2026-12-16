@@ -1,3 +1,4 @@
+#include "Coop.h"
 #include "Serialization.h"
 #include "Settings.h"
 #include "Shops.h"
@@ -29,6 +30,7 @@ namespace
 		case SKSE::MessagingInterface::kDataLoaded:
 			ECO::Settings::Get().Load();
 			ECO::Shops::Install();
+			ECO::Coop::Install();
 			ECO::Simulation::StartTimer();
 			break;
 		case SKSE::MessagingInterface::kPreLoadGame:
@@ -37,6 +39,7 @@ namespace
 		case SKSE::MessagingInterface::kPostLoadGame:
 		case SKSE::MessagingInterface::kNewGame:
 			ECO::Shops::OnGameReady();
+			ECO::Coop::OnGameReady();
 			ECO::Simulation::OnGameReady();
 			break;
 		default:

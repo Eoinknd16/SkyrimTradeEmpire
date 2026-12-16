@@ -15,7 +15,8 @@ namespace ECO
 
 	struct Shop
 	{
-		std::uint32_t id{ 0 };
+		std::uint32_t id{ 0 };              // local id (menus, ledger)
+		std::uint64_t uid{ 0 };             // party-wide id other players use to buy from it
 		Tier          tier{ Tier::Stall };
 		Hold          hold{ Hold::Whiterun };
 		RE::FormID    counterRef{ 0 };      // the stall/counter in the world (created reference)
@@ -23,6 +24,7 @@ namespace ECO
 		std::int32_t  till{ 0 };            // gold waiting to be collected
 		std::int32_t  debt{ 0 };            // unpaid tax and fees
 		std::int32_t  markupPercent{ 100 }; // price as a percentage of item value
+		std::int32_t  partyDiscount{ 0 };   // percent off for party members (0-50)
 		float         reputation{ 30.0f };  // 0-100
 		std::int32_t  weekSales{ 0 };       // gold sold since the last weekly bill
 		std::int64_t  lifetimeSales{ 0 };
@@ -32,6 +34,42 @@ namespace ECO
 		std::uint32_t customersToday{ 0 };
 		std::int32_t  awaySales{ 0 };       // gold sold while untended, for the "while you were away" note
 		std::int32_t  awayItems{ 0 };
+	};
+
+	// One stack in someone else's shop, as its owner last described it.
+	struct Listing
+	{
+		std::string  key;        // ItemCodec key
+		std::int32_t count{ 0 };
+		std::int32_t price{ 0 }; // per item, party discount included
+	};
+
+	// A party member's shop, copied into this save so it can be browsed (even while they're offline).
+	struct RemoteShop
+	{
+		std::uint64_t        uid{ 0 };
+		std::uint64_t        rev{ 0 };            // owner's revision: newer listings replace older ones
+		std::string          owner;       // their Skyrim Together name
+		std::string          title;       // "Whiterun market stall"
+		Hold                 hold{ Hold::Whiterun };
+		Tier                 tier{ Tier::Stall };
+		std::int32_t         markupPercent{ 100 };
+		std::int32_t         partyDiscount{ 0 };
+		std::string          world;       // worldspace editor ID
+		RE::NiPoint3         position;
+		float                angle{ 0.0f };
+		std::vector<Listing> stock;
+		RE::FormID           counterRef{ 0 };  // our local copy of their stall (created reference)
+	};
+
+	// Something we bought from a party member's shop that they haven't confirmed yet.
+	struct PendingPurchase
+	{
+		std::uint64_t id{ 0 };
+		std::uint64_t shopUid{ 0 };
+		std::string   key;
+		std::int32_t  count{ 0 };
+		std::int32_t  paid{ 0 };
 	};
 
 	struct LedgerLine
@@ -66,6 +104,10 @@ namespace ECO
 		std::uint32_t           nextShopId{ 1 };
 		std::vector<Shop>       shops;
 		std::deque<LedgerLine>  ledger;           // newest last
+		std::vector<RemoteShop> remoteShops;
+		std::vector<PendingPurchase> pending;     // our purchases waiting for the owner
+		std::deque<std::uint64_t>    applied;     // purchases from others already applied to our shops
+		std::deque<std::uint64_t>    closedShops; // our packed-up shops, so late purchases can still be settled
 
 		static State& Get() noexcept
 		{
@@ -76,6 +118,9 @@ namespace ECO
 		void Reset() { *this = State{}; }
 
 		Shop*       FindShop(std::uint32_t a_id);
+		Shop*       FindShopByUid(std::uint64_t a_uid);
+		RemoteShop* FindRemote(std::uint64_t a_uid);
+		RemoteShop* RemoteForCounter(RE::FormID a_counterRef);
 		Shop*       ShopForCounter(RE::FormID a_counterRef);
 		Shop*       StallOf();  // the player's market stall, if they have one
 		const Rank& CurrentRank() const;
@@ -90,6 +135,12 @@ namespace ECO
 
 	// "Whiterun market stall"
 	std::string ShopTitle(const Shop& a_shop);
+
+	// Price for a party member: the shop price with the party discount taken off.
+	std::int32_t PartyPrice(const Shop& a_shop, std::int32_t a_value);
+
+	// A new random 64-bit id (never 0).
+	std::uint64_t NewUid();
 
 	// ---- deterministic randomness: same seed + same inputs = same result on every machine ----
 	std::uint64_t Mix(std::uint64_t a_value);
