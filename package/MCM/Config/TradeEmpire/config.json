@@ -1,0 +1,106 @@
+{
+  "modName": "TradeEmpire",
+  "displayName": "Trade Empire",
+  "cursorFillMode": "topToBottom",
+  "content": [
+    {
+      "text": "Trade Empire",
+      "type": "header"
+    },
+    {
+      "text": "Player shops and a living economy.",
+      "type": "text"
+    },
+    {
+      "text": "Pick a page on the left.",
+      "type": "text"
+    }
+  ],
+  "pages": [
+    {
+      "pageDisplayName": "General",
+      "content": [
+        {
+          "text": "Merchant menu",
+          "type": "header"
+        },
+        {
+          "id": "iMenuHotkey:General",
+          "text": "Merchant menu key",
+          "help": "Opens your shop when you're at it, or lets you set up a market stall when you're outdoors in Whiterun, Riften, Windhelm, Solitude or Markarth.",
+          "type": "keymap",
+          "ignoreConflicts": false,
+          "valueOptions": {
+            "sourceType": "ModSettingInt"
+          }
+        },
+        {
+          "text": "Messages",
+          "type": "header"
+        },
+        {
+          "id": "bShowNotifications:General",
+          "text": "Show messages",
+          "help": "Top-left messages about your shops: weekly bills, rank-ups, sales while you were away.",
+          "type": "toggle",
+          "valueOptions": {
+            "sourceType": "ModSettingBool"
+          }
+        },
+        {
+          "id": "bSaleNotifications:General",
+          "text": "Show each sale while tending",
+          "help": "While you stand at your stall, show a message for every sale.",
+          "type": "toggle",
+          "valueOptions": {
+            "sourceType": "ModSettingBool"
+          }
+        }
+      ]
+    },
+    {
+      "pageDisplayName": "Economy",
+      "content": [
+        {
+          "text": "Balance",
+          "type": "header"
+        },
+        {
+          "id": "iIncomePercent:Economy",
+          "text": "Shop income",
+          "help": "Scales how much NPC customers buy from every shop. 100% is the intended balance.",
+          "type": "slider",
+          "valueOptions": {
+            "min": 50,
+            "max": 200,
+            "step": 10,
+            "formatString": "{0}%",
+            "sourceType": "ModSettingInt"
+          }
+        },
+        {
+          "text": "Risks",
+          "type": "header"
+        },
+        {
+          "id": "bRobberies:Economy",
+          "text": "Till robberies",
+          "help": "A till holding more than 1,000 gold has a small chance each day of being robbed of a quarter of its gold.",
+          "type": "toggle",
+          "valueOptions": {
+            "sourceType": "ModSettingBool"
+          }
+        },
+        {
+          "id": "bAudits:Economy",
+          "text": "Tax audits",
+          "help": "Audits of shops that cook their books. Takes effect once shop back rooms are added.",
+          "type": "toggle",
+          "valueOptions": {
+            "sourceType": "ModSettingBool"
+          }
+        }
+      ]
+    }
+  ]
+}

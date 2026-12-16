@@ -1,0 +1,499 @@
+#include "Shops.h"
+
+#include "Menus.h"
+#include "Notify.h"
+#include "Settings.h"
+#include "Simulation.h"
+#include "Version.h"
+
+namespace ECO::Shops
+{
+	namespace
+	{
+		constexpr RE::FormID kPlayerID = 0x14;
+		constexpr RE::FormID kGoldID = 0xF;
+		constexpr RE::FormID kStallBaseLocal = 0x801;
+		constexpr RE::FormID kFirstChestLocal = 0x810;
+
+		// The shop whose stock chest is open in the container menu right now, or 0.
+		std::uint32_t g_openStockShop{ 0 };
+
+		RE::TESDataHandler* Data() { return RE::TESDataHandler::GetSingleton(); }
+
+		RE::TESBoundObject* StallBase()
+		{
+			auto* handler = Data();
+			return handler ? handler->LookupForm<RE::TESBoundObject>(kStallBaseLocal, kPluginFile) : nullptr;
+		}
+
+		RE::TESObjectREFR* ChestInSlot(std::uint32_t a_slot)
+		{
+			auto* handler = Data();
+			if (!handler || a_slot >= kStockSlots) {
+				return nullptr;
+			}
+			return handler->LookupForm<RE::TESObjectREFR>(kFirstChestLocal + a_slot, kPluginFile);
+		}
+
+		std::optional<std::uint8_t> FreeSlot()
+		{
+			const auto& shops = State::Get().shops;
+			for (std::uint8_t slot = 0; slot < kStockSlots; ++slot) {
+				if (std::ranges::none_of(shops, [slot](const Shop& s) { return s.stockSlot == slot; })) {
+					return slot;
+				}
+			}
+			return std::nullopt;
+		}
+
+		RE::TESObjectMISC* Gold()
+		{
+			return RE::TESForm::LookupByID<RE::TESObjectMISC>(kGoldID);
+		}
+
+		// Moves a whole inventory entry (every stack, keeping improvements and enchantments).
+		void MoveEntry(RE::TESObjectREFR* a_from, RE::TESObjectREFR* a_to, RE::TESBoundObject* a_object,
+			std::int32_t a_total, RE::InventoryEntryData* a_entry)
+		{
+			std::vector<std::pair<RE::ExtraDataList*, std::int32_t>> lists;
+			std::int32_t                                             inLists = 0;
+			if (a_entry && a_entry->extraLists) {
+				for (auto* xList : *a_entry->extraLists) {
+					if (xList) {
+						const auto count = std::max(1, xList->GetCount());
+						lists.emplace_back(xList, count);
+						inLists += count;
+					}
+				}
+			}
+			for (auto& [xList, count] : lists) {
+				a_from->RemoveItem(a_object, count, RE::ITEM_REMOVE_REASON::kStoreInContainer, xList, a_to);
+			}
+			const auto plain = a_total - inLists;
+			if (plain > 0) {
+				a_from->RemoveItem(a_object, plain, RE::ITEM_REMOVE_REASON::kStoreInContainer, nullptr, a_to);
+			}
+		}
+
+		// Puts anything that isn't allowed in this shop back in the player's inventory.
+		void EnforceStockRules(std::uint32_t a_shopId)
+		{
+			auto* shop = State::Get().FindShop(a_shopId);
+			auto* chest = shop ? StockChest(*shop) : nullptr;
+			auto* player = RE::PlayerCharacter::GetSingleton();
+			if (!chest || !player) {
+				return;
+			}
+			std::vector<std::string> returned;
+			auto                     inventory = chest->GetInventory();
+			for (auto& [object, data] : inventory) {
+				auto& [count, entry] = data;
+				if (!object || count <= 0 || !entry) {
+					continue;
+				}
+				if (auto reason = RejectReason(*shop, *entry)) {
+					MoveEntry(chest, player, object, count, entry.get());
+					returned.push_back(*reason);
+				}
+			}
+			if (!returned.empty()) {
+				Notify(returned.size() == 1 ? returned.front() :
+				                              std::format("{} items can't be sold here and went back to your inventory", returned.size()));
+			}
+		}
+
+		void ActivateLater(RE::TESObjectREFR* a_ref)
+		{
+			SKSE::GetTaskInterface()->AddTask([handle = a_ref->CreateRefHandle()]() {
+				auto  ref = handle.get();
+				auto* player = RE::PlayerCharacter::GetSingleton();
+				if (ref && player) {
+					ref->ActivateRef(player, 0, nullptr, 0, false);
+				}
+			});
+		}
+
+		// Skyrim Souls keeps the game running in menus, so check for menus directly.
+		bool IsBlockedByMenu()
+		{
+			auto* ui = RE::UI::GetSingleton();
+			if (!ui || ui->GameIsPaused()) {
+				return true;
+			}
+			static constexpr std::string_view kMenus[] = {
+				"Console", "InventoryMenu", "ContainerMenu", "MagicMenu", "MapMenu", "Journal Menu",
+				"Dialogue Menu", "BarterMenu", "GiftMenu", "TweenMenu", "Crafting Menu", "Lockpicking Menu",
+				"Book Menu", "StatsMenu", "FavoritesMenu", "Sleep/Wait Menu", "LevelUp Menu", "Training Menu",
+				"MessageBoxMenu", "Cursor Menu", "CustomMenu", "Loading Menu", "Main Menu"
+			};
+			return std::ranges::any_of(kMenus, [ui](std::string_view a_menu) { return ui->IsMenuOpen(a_menu); });
+		}
+
+		class EventSink final :
+			public RE::BSTEventSink<RE::InputEvent*>,
+			public RE::BSTEventSink<RE::MenuOpenCloseEvent>,
+			public RE::BSTEventSink<RE::TESContainerChangedEvent>,
+			public RE::BSTEventSink<RE::TESActivateEvent>
+		{
+		public:
+			static EventSink* Get()
+			{
+				static EventSink singleton;
+				return &singleton;
+			}
+
+			RE::BSEventNotifyControl ProcessEvent(RE::InputEvent* const* a_events, RE::BSTEventSource<RE::InputEvent*>*) override
+			{
+				if (!a_events) {
+					return RE::BSEventNotifyControl::kContinue;
+				}
+				for (auto* event = *a_events; event; event = event->next) {
+					auto* button = event->AsButtonEvent();
+					if (!button || button->GetDevice() != RE::INPUT_DEVICE::kKeyboard || !button->IsDown() ||
+						button->GetIDCode() != static_cast<std::uint32_t>(Settings::Get().menuKey)) {
+						continue;
+					}
+					if (!IsBlockedByMenu()) {
+						SKSE::GetTaskInterface()->AddTask([]() { Menus::OpenFromHotkey(); });
+					}
+				}
+				return RE::BSEventNotifyControl::kContinue;
+			}
+
+			RE::BSEventNotifyControl ProcessEvent(const RE::MenuOpenCloseEvent* a_event, RE::BSTEventSource<RE::MenuOpenCloseEvent>*) override
+			{
+				if (a_event && !a_event->opening && a_event->menuName == RE::ContainerMenu::MENU_NAME && g_openStockShop != 0) {
+					SKSE::GetTaskInterface()->AddTask([]() {
+						const auto shopId = std::exchange(g_openStockShop, 0u);
+						EnforceStockRules(shopId);
+					});
+				}
+				return RE::BSEventNotifyControl::kContinue;
+			}
+
+			RE::BSEventNotifyControl ProcessEvent(const RE::TESContainerChangedEvent* a_event, RE::BSTEventSource<RE::TESContainerChangedEvent>*) override
+			{
+				if (!a_event || g_openStockShop == 0 || a_event->oldContainer != kPlayerID || a_event->itemCount <= 0) {
+					return RE::BSEventNotifyControl::kContinue;
+				}
+				SKSE::GetTaskInterface()->AddTask([newContainer = a_event->newContainer]() {
+					auto* shop = State::Get().FindShop(g_openStockShop);
+					auto* chest = shop ? StockChest(*shop) : nullptr;
+					if (chest && chest->GetFormID() == newContainer) {
+						EnforceStockRules(shop->id);
+					}
+				});
+				return RE::BSEventNotifyControl::kContinue;
+			}
+
+			RE::BSEventNotifyControl ProcessEvent(const RE::TESActivateEvent* a_event, RE::BSTEventSource<RE::TESActivateEvent>*) override
+			{
+				if (!a_event || !a_event->objectActivated || !a_event->actionRef || a_event->actionRef->GetFormID() != kPlayerID) {
+					return RE::BSEventNotifyControl::kContinue;
+				}
+				auto* base = a_event->objectActivated->GetBaseObject();
+				if (!base || base != StallBase()) {
+					return RE::BSEventNotifyControl::kContinue;
+				}
+				SKSE::GetTaskInterface()->AddTask([refID = a_event->objectActivated->GetFormID()]() {
+					if (auto* shop = State::Get().ShopForCounter(refID)) {
+						Menus::OpenShop(shop->id);
+					} else {
+						Notify("This market stall isn't yours");
+					}
+				});
+				return RE::BSEventNotifyControl::kContinue;
+			}
+
+		private:
+			EventSink() = default;
+		};
+	}
+
+	void Install()
+	{
+		if (auto* input = RE::BSInputDeviceManager::GetSingleton()) {
+			input->AddEventSink<RE::InputEvent*>(EventSink::Get());
+		}
+		if (auto* ui = RE::UI::GetSingleton()) {
+			ui->AddEventSink<RE::MenuOpenCloseEvent>(EventSink::Get());
+		}
+		if (auto* events = RE::ScriptEventSourceHolder::GetSingleton()) {
+			events->AddEventSink<RE::TESContainerChangedEvent>(EventSink::Get());
+			events->AddEventSink<RE::TESActivateEvent>(EventSink::Get());
+		}
+		if (!StallBase() || !ChestInSlot(0)) {
+			SKSE::log::error("{} is missing or not enabled: stalls won't work", kPluginFile);
+		}
+		SKSE::log::info("Shops installed (menu key scan code {})", Settings::Get().menuKey);
+	}
+
+	void OnGameReady()
+	{
+		g_openStockShop = 0;
+		// Drop shops whose stall was removed from the world (e.g. by another mod or the console).
+		auto& shops = State::Get().shops;
+		for (auto& shop : shops) {
+			if (shop.counterRef != 0 && !Counter(shop)) {
+				SKSE::log::warn("{}: its stall is gone from the world; use the menu key to manage it", ShopTitle(shop));
+			}
+		}
+	}
+
+	RE::TESObjectREFR* StockChest(const Shop& a_shop)
+	{
+		return ChestInSlot(a_shop.stockSlot);
+	}
+
+	RE::TESObjectREFR* Counter(const Shop& a_shop)
+	{
+		auto* ref = a_shop.counterRef ? RE::TESForm::LookupByID<RE::TESObjectREFR>(a_shop.counterRef) : nullptr;
+		return ref && !ref->IsDeleted() ? ref : nullptr;
+	}
+
+	bool IsTending(const Shop& a_shop)
+	{
+		auto* player = RE::PlayerCharacter::GetSingleton();
+		auto* counter = Counter(a_shop);
+		if (!player || !counter || player->IsDead() || player->IsInCombat()) {
+			return false;
+		}
+		if (player->GetWorldspace() != counter->GetWorldspace() || player->GetParentCell() == nullptr) {
+			return false;
+		}
+		return player->GetPosition().GetDistance(counter->GetPosition()) <= kTendDistance;
+	}
+
+	StockByCategory ReadStock(const Shop& a_shop)
+	{
+		StockByCategory result;
+		auto*           chest = StockChest(a_shop);
+		if (!chest) {
+			return result;
+		}
+		auto inventory = chest->GetInventory();
+		for (auto& [object, data] : inventory) {
+			auto& [count, entry] = data;
+			if (!object || count <= 0 || !entry) {
+				continue;
+			}
+			const auto category = Categorize(object);
+			if (!category) {
+				continue;
+			}
+			const char* name = entry->GetDisplayName();
+			result[static_cast<std::size_t>(*category)].push_back({ object, count, std::max(0, entry->GetValue()),
+				(name && *name) ? name : FormName(object) });
+		}
+		return result;
+	}
+
+	std::int32_t StockCount(const StockByCategory& a_stock)
+	{
+		std::int32_t total = 0;
+		for (const auto& items : a_stock) {
+			for (const auto& item : items) {
+				total += item.count;
+			}
+		}
+		return total;
+	}
+
+	void RemoveFromStock(const Shop& a_shop, RE::TESBoundObject* a_object, std::int32_t a_count)
+	{
+		if (auto* chest = StockChest(a_shop); chest && a_object && a_count > 0) {
+			chest->RemoveItem(a_object, a_count, RE::ITEM_REMOVE_REASON::kRemove, nullptr, nullptr);
+		}
+	}
+
+	std::optional<std::string> RejectReason(const Shop& a_shop, RE::InventoryEntryData& a_entry)
+	{
+		auto* object = a_entry.GetObject();
+		if (!object) {
+			return std::nullopt;
+		}
+		const std::string name = [&]() {
+			const char* n = a_entry.GetDisplayName();
+			return std::string((n && *n) ? n : FormName(object));
+		}();
+		if (object->GetFormID() == kGoldID) {
+			return "Gold can't be put up for sale";
+		}
+		if (a_entry.IsQuestObject()) {
+			return std::format("{} is a quest item and can't be sold", name);
+		}
+		if (!Categorize(object)) {
+			return std::format("{} can't be sold in a shop", name);
+		}
+		if (a_shop.tier == Tier::Stall) {
+			if (a_entry.IsEnchanted()) {
+				return std::format("Market stalls can't sell enchanted items like {}", name);
+			}
+			if (a_entry.GetValue() > kStallValueCap) {
+				return std::format("Market stalls can't sell {}: it's worth more than {} gold", name, kStallValueCap);
+			}
+		}
+		return std::nullopt;
+	}
+
+	std::int32_t PlayerGold()
+	{
+		auto* player = RE::PlayerCharacter::GetSingleton();
+		return player ? player->GetGoldAmount() : 0;
+	}
+
+	void GivePlayerGold(std::int32_t a_amount)
+	{
+		auto* player = RE::PlayerCharacter::GetSingleton();
+		auto* gold = Gold();
+		if (player && gold && a_amount > 0) {
+			player->AddObjectToContainer(gold, nullptr, a_amount, nullptr);
+		}
+	}
+
+	bool TakePlayerGold(std::int32_t a_amount)
+	{
+		auto* player = RE::PlayerCharacter::GetSingleton();
+		auto* gold = Gold();
+		if (!player || !gold || PlayerGold() < a_amount) {
+			return false;
+		}
+		if (a_amount > 0) {
+			player->RemoveItem(gold, a_amount, RE::ITEM_REMOVE_REASON::kRemove, nullptr, nullptr);
+		}
+		return true;
+	}
+
+	void SetUpStall(Hold a_hold)
+	{
+		auto& state = State::Get();
+		auto* player = RE::PlayerCharacter::GetSingleton();
+		auto* base = StallBase();
+		if (!player || !base) {
+			Notify(std::format("Couldn't set up a stall: {} isn't loaded", kPluginFile));
+			return;
+		}
+		if (state.StallOf()) {
+			Notify("You already have a market stall. Pack it up first to move it.");
+			return;
+		}
+		const auto slot = FreeSlot();
+		if (!slot) {
+			Notify("You can't run any more shops");
+			return;
+		}
+		if (!TakePlayerGold(kStallPermit)) {
+			Notify(std::format("A market stall permit costs {} gold", kStallPermit));
+			return;
+		}
+
+		auto counter = player->PlaceObjectAtMe(base, true);
+		if (!counter) {
+			GivePlayerGold(kStallPermit);
+			Notify("Couldn't set up a stall here");
+			return;
+		}
+		// Put the stall a couple of steps in front of the player, facing them.
+		const float angle = player->GetAngleZ();
+		auto        position = player->GetPosition();
+		position.x += std::sin(angle) * 150.0f;
+		position.y += std::cos(angle) * 150.0f;
+		counter->SetPosition(position);
+		counter->SetAngle(RE::NiPoint3{ 0.0f, 0.0f, angle + std::numbers::pi_v<float> });
+
+		// Anything left in this chest from an old shop goes to the player rather than on sale.
+		if (auto* chest = ChestInSlot(*slot)) {
+			auto inventory = chest->GetInventory();
+			for (auto& [object, data] : inventory) {
+				if (object && data.first > 0) {
+					MoveEntry(chest, player, object, data.first, data.second.get());
+				}
+			}
+		}
+
+		Shop shop;
+		shop.id = state.nextShopId++;
+		shop.tier = Tier::Stall;
+		shop.hold = a_hold;
+		shop.counterRef = counter->GetFormID();
+		shop.stockSlot = *slot;
+		shop.openedDay = Simulation::CurrentHour() / 24;
+		state.shops.push_back(shop);
+		state.AddLedger(Simulation::CurrentHour(), shop.id, -kStallPermit, "Bought a market stall permit");
+		Notify(std::format("You set up a market stall in {}. Use it to stock it and set prices.", CityName(a_hold)));
+		SKSE::log::info("Stall {} set up in {} (counter {:08X}, slot {})", shop.id, CityName(a_hold), shop.counterRef, *slot);
+	}
+
+	void OpenStock(std::uint32_t a_shopId)
+	{
+		auto* shop = State::Get().FindShop(a_shopId);
+		auto* chest = shop ? StockChest(*shop) : nullptr;
+		if (!chest) {
+			Notify("Couldn't find this shop's stock (is the plugin enabled?)");
+			return;
+		}
+		g_openStockShop = a_shopId;
+		ActivateLater(chest);
+	}
+
+	void CollectTill(std::uint32_t a_shopId)
+	{
+		auto* shop = State::Get().FindShop(a_shopId);
+		if (!shop) {
+			return;
+		}
+		auto amount = shop->till;
+		if (shop->debt > 0 && amount > 0) {
+			const auto paid = std::min(shop->debt, amount);
+			shop->debt -= paid;
+			amount -= paid;
+			State::Get().AddLedger(Simulation::CurrentHour(), shop->id, -paid, "Paid off what was owed");
+		}
+		shop->till = 0;
+		if (amount <= 0) {
+			Notify(shop->debt > 0 ? std::format("The till is empty and you still owe {} gold", shop->debt) : "The till is empty");
+			return;
+		}
+		GivePlayerGold(amount);
+		Notify(std::format("Collected {} gold from the till", amount));
+	}
+
+	void PackUp(std::uint32_t a_shopId)
+	{
+		auto& state = State::Get();
+		auto* shop = state.FindShop(a_shopId);
+		auto* player = RE::PlayerCharacter::GetSingleton();
+		if (!shop || !player) {
+			return;
+		}
+		// Stock back to the player.
+		if (auto* chest = StockChest(*shop)) {
+			auto inventory = chest->GetInventory();
+			for (auto& [object, data] : inventory) {
+				if (object && data.first > 0) {
+					MoveEntry(chest, player, object, data.first, data.second.get());
+				}
+			}
+		}
+		// Till, minus anything owed. Debt the till can't cover comes out of the player's purse.
+		const auto payout = shop->till - shop->debt;
+		if (payout > 0) {
+			GivePlayerGold(payout);
+		} else if (payout < 0) {
+			const auto owed = std::min(-payout, PlayerGold());
+			TakePlayerGold(owed);
+			if (owed > 0) {
+				state.AddLedger(Simulation::CurrentHour(), shop->id, -owed, "Paid what the shop owed");
+			}
+		}
+		if (auto* counter = Counter(*shop)) {
+			counter->Disable();
+			counter->SetDelete(true);
+		}
+		const auto title = ShopTitle(*shop);
+		state.AddLedger(Simulation::CurrentHour(), shop->id, std::max(payout, 0), "Packed up the stall");
+		std::erase_if(state.shops, [a_shopId](const Shop& s) { return s.id == a_shopId; });
+		Notify(payout > 0 ? std::format("You packed up your {} and collected {} gold", title, payout) :
+		                    std::format("You packed up your {}", title));
+	}
+}

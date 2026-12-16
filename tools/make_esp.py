@@ -1,0 +1,173 @@
+"""Builds TradeEmpire.esp, the in-game objects the DLL works with:
+
+- 0x800  QUST  The quest that gives the mod its Mod Configuration page (MCM Helper).
+- 0x801  ACTI  The market stall counter. The DLL places one in the world when a player
+               sets up a stall, and opens the shop menu when it's activated.
+- 0x802  CONT  The stock chest base.
+- 0x803  CELL  A small interior cell nobody can reach, holding the stock chests.
+- 0x810+ REFR  Stock chests, one per shop slot (STOCK_SLOTS of them). Shops keep their
+               stock in a real chest so the game saves it and the normal container menu
+               works for stocking.
+
+The plugin is ESL-flagged, so it doesn't use a load order slot. Record layouts follow
+xEdit's definitions (wbDefinitionsTES5.pas). Same approach as TogetherSync's make_esp.py.
+
+Usage: python make_esp.py <output path>
+"""
+
+import os
+import struct
+import sys
+
+PLUGIN_NAME = "TradeEmpire"
+MASTERS = ["Skyrim.esm"]
+SELF_INDEX = len(MASTERS)               # our own forms use the index after our masters
+QUEST_ID = (SELF_INDEX << 24) | 0x800   # first FormID available to an ESL
+STALL_BASE_ID = (SELF_INDEX << 24) | 0x801
+CHEST_BASE_ID = (SELF_INDEX << 24) | 0x802
+STORAGE_CELL_ID = (SELF_INDEX << 24) | 0x803
+FIRST_CHEST_REF = 0x810                  # the DLL looks these up as "TradeEmpire.esp|810" and up
+STOCK_SLOTS = 8                          # must match Shops.cpp kStockSlots
+PLAYER_REF = 0x00000014                  # Skyrim.esm "Player" reference (master index 0)
+FORM_VERSION = 44                        # Skyrim SE records
+
+# A vanilla shop counter mesh, used as the market stall until there's a proper stall model.
+STALL_MODEL = "Clutter\\CounterSet\\CounterCornerOut01.nif"
+
+
+def zstring(text):
+    return text.encode("cp1252") + b"\0"
+
+
+def lenstring(text):
+    data = text.encode("cp1252")
+    return struct.pack("<H", len(data)) + data
+
+
+def subrecord(sig, data):
+    assert len(sig) == 4 and len(data) < 0x10000
+    return sig.encode("ascii") + struct.pack("<H", len(data)) + data
+
+
+def record(sig, form_id, payload, flags=0):
+    header = sig.encode("ascii") + struct.pack("<IIIHHHH", len(payload), flags, form_id, 0, 0, FORM_VERSION, 0)
+    return header + payload
+
+
+def group(label, records):
+    body = b"".join(records)
+    header = b"GRUP" + struct.pack("<I", 24 + len(body)) + label.encode("ascii") + struct.pack("<iHHI", 0, 0, 0, 0)
+    return header + body
+
+
+def typed_group(label_bytes, group_type, records):
+    body = b"".join(records)
+    return b"GRUP" + struct.pack("<I", 24 + len(body)) + label_bytes + struct.pack("<iHHI", group_type, 0, 0, 0) + body
+
+
+def script_entry(name):
+    # ScriptName, Flags (0 = local), property count (0)
+    return lenstring(name) + struct.pack("<BH", 0, 0)
+
+
+def quest_vmad():
+    out = struct.pack("<hh", 5, 2)                      # version 5, object format 2
+    out += struct.pack("<H", 1) + script_entry(PLUGIN_NAME + "_MCM")
+    # Script fragments: extra bind data version, fragment count, file name (empty)
+    out += struct.pack("<bH", 2, 0) + lenstring("")
+    # Alias scripts
+    out += struct.pack("<H", 1)
+    out += struct.pack("<HhI", 0, 0, QUEST_ID)           # object v2: unused, alias 0, owning quest
+    out += struct.pack("<hh", 5, 2)
+    out += struct.pack("<H", 1) + script_entry("SKI_PlayerLoadGameAlias")
+    return out
+
+
+def quest():
+    flags = 0x0001 | 0x0100                              # Start Game Enabled, Run Once
+    dnam = struct.pack("<HBB4sI", flags, 0, 0, b"\0" * 4, 0)
+    payload = b"".join([
+        subrecord("EDID", zstring(PLUGIN_NAME + "_MCMQuest")),
+        subrecord("VMAD", quest_vmad()),
+        subrecord("DNAM", dnam),
+        subrecord("NEXT", b""),
+        subrecord("ANAM", struct.pack("<I", 1)),         # next alias ID
+        subrecord("ALST", struct.pack("<I", 0)),
+        subrecord("ALID", zstring("PlayerAlias")),
+        subrecord("FNAM", struct.pack("<I", 0)),
+        subrecord("ALFR", struct.pack("<I", PLAYER_REF)),
+        subrecord("ALED", b""),
+    ])
+    return record("QUST", QUEST_ID, payload)
+
+
+def stall_base():
+    return record("ACTI", STALL_BASE_ID, b"".join([
+        subrecord("EDID", zstring(PLUGIN_NAME + "_MarketStall")),
+        subrecord("OBND", struct.pack("<6h", -64, -64, 0, 64, 64, 96)),
+        subrecord("FULL", zstring("Market Stall")),
+        subrecord("MODL", zstring(STALL_MODEL)),
+    ]))
+
+
+def chest_base():
+    return record("CONT", CHEST_BASE_ID, b"".join([
+        subrecord("EDID", zstring(PLUGIN_NAME + "_StockChest")),
+        subrecord("OBND", struct.pack("<6h", -40, -25, 0, 40, 25, 50)),
+        subrecord("FULL", zstring("Shop Stock")),
+        subrecord("COCT", struct.pack("<I", 0)),
+        subrecord("DATA", struct.pack("<Bf", 0, 0.0)),   # never respawns, weight 0
+    ]))
+
+
+def chest_ref(index):
+    form_id = (SELF_INDEX << 24) | (FIRST_CHEST_REF + index)
+    return record("REFR", form_id, b"".join([
+        subrecord("EDID", zstring(f"{PLUGIN_NAME}_StockChest{index + 1:02d}")),
+        subrecord("NAME", struct.pack("<I", CHEST_BASE_ID)),
+        subrecord("DATA", struct.pack("<6f", 100.0 * index, 0, 0, 0, 0, 0)),
+    ]), flags=0x400)                                     # persistent, so it always exists
+
+
+def storage_cell_tree():
+    cell = record("CELL", STORAGE_CELL_ID, b"".join([
+        subrecord("EDID", zstring(PLUGIN_NAME + "_StorageCell")),
+        subrecord("FULL", zstring("Shop Storage")),
+        subrecord("DATA", struct.pack("<H", 0x0001)),    # interior
+    ]))
+    refs = [chest_ref(i) for i in range(STOCK_SLOTS)]
+    obj = STORAGE_CELL_ID & 0xFFFFFF
+    persistent = typed_group(struct.pack("<I", STORAGE_CELL_ID), 8, refs)
+    children = typed_group(struct.pack("<I", STORAGE_CELL_ID), 6, [persistent])
+    subblock = typed_group(struct.pack("<i", (obj // 10) % 10), 3, [cell, children])
+    block = typed_group(struct.pack("<i", obj % 10), 2, [subblock])
+    return typed_group(b"CELL", 0, [block])
+
+
+def header(num_records):
+    next_id = FIRST_CHEST_REF + STOCK_SLOTS
+    payload = subrecord("HEDR", struct.pack("<fII", 1.71, num_records, next_id))
+    payload += subrecord("CNAM", zstring("Eoinknd16"))
+    payload += subrecord("SNAM", zstring("Player shops and a living economy"))
+    for master in MASTERS:
+        payload += subrecord("MAST", zstring(master)) + subrecord("DATA", b"\0" * 8)
+    payload += subrecord("INTV", struct.pack("<I", 1))
+    return record("TES4", 0, payload, flags=0x200)      # 0x200 = light (ESL)
+
+
+def build():
+    # Top-level groups in the game's usual order: ACTI, CONT, QUST, CELL.
+    activators = group("ACTI", [stall_base()])
+    containers = group("CONT", [chest_base()])
+    quests = group("QUST", [quest()])
+    cells = storage_cell_tree()
+    # Records (ACTI, CONT, QUST, CELL, refs) + groups (4 top-level + block, sub-block,
+    # cell children, persistent children).
+    num_records = 4 + STOCK_SLOTS + 4 + 4
+    return header(num_records) + activators + containers + quests + cells
+
+
+if __name__ == "__main__":
+    os.makedirs(os.path.dirname(os.path.abspath(sys.argv[1])), exist_ok=True)
+    with open(sys.argv[1], "wb") as f:
+        f.write(build())

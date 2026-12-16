@@ -1,0 +1,50 @@
+#pragma once
+
+#include "State.h"
+
+// The world side of shops: stalls in towns, stock chests, gold, and the stock rules.
+namespace ECO::Shops
+{
+	inline constexpr std::uint32_t kStockSlots = 8;     // stock chests in the plugin (make_esp.py STOCK_SLOTS)
+	inline constexpr std::int32_t  kStallPermit = 300;  // gold to set up a market stall
+	inline constexpr std::int32_t  kStallWeeklyFee = 25;
+	inline constexpr std::int32_t  kStallValueCap = 50; // most a single item can be worth on a stall
+	inline constexpr float         kTendDistance = 450.0f;  // game units (about 6 metres)
+
+	// Call once data is loaded: event sinks for the menu key, activating stalls and stocking.
+	void Install();
+	// Call after a save loads or a new game starts.
+	void OnGameReady();
+
+	RE::TESObjectREFR* StockChest(const Shop& a_shop);
+	RE::TESObjectREFR* Counter(const Shop& a_shop);
+	bool               IsTending(const Shop& a_shop);
+
+	// One line per stack in the stock chest, grouped by category.
+	struct StockItem
+	{
+		RE::TESBoundObject* object{ nullptr };
+		std::int32_t        count{ 0 };
+		std::int32_t        value{ 0 };  // value of one, including improvements and enchantments
+		std::string         name;
+	};
+	using StockByCategory = std::array<std::vector<StockItem>, kCategoryCount>;
+	StockByCategory ReadStock(const Shop& a_shop);
+	std::int32_t    StockCount(const StockByCategory& a_stock);
+
+	// Takes a_count of an item out of the shop's stock (it's been sold).
+	void RemoveFromStock(const Shop& a_shop, RE::TESBoundObject* a_object, std::int32_t a_count);
+
+	// Player actions (game thread). Each one shows its own messages.
+	void SetUpStall(Hold a_hold);
+	void OpenStock(std::uint32_t a_shopId);
+	void CollectTill(std::uint32_t a_shopId);
+	void PackUp(std::uint32_t a_shopId);
+
+	// Why an item can't go on sale in this shop, or nothing if it can.
+	std::optional<std::string> RejectReason(const Shop& a_shop, RE::InventoryEntryData& a_entry);
+
+	std::int32_t PlayerGold();
+	void         GivePlayerGold(std::int32_t a_amount);
+	bool         TakePlayerGold(std::int32_t a_amount);
+}
