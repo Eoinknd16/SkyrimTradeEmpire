@@ -102,6 +102,8 @@ namespace ECO
 		std::int32_t            xp{ 0 };
 		std::int32_t            xpProgress{ 0 };  // gold sold toward the next XP point
 		std::uint32_t           nextShopId{ 1 };
+		std::uint16_t           licenses{ 0 };        // bit per hold: trade license bought
+		std::uint16_t           licenseAsked{ 0 };    // bit per hold: told where to buy one (offer it after talking to them)
 		std::vector<Shop>       shops;
 		std::deque<LedgerLine>  ledger;           // newest last
 		std::vector<RemoteShop> remoteShops;
@@ -117,6 +119,7 @@ namespace ECO
 
 		void Reset() { *this = State{}; }
 
+		bool HasLicense(Hold a_hold) const { return (licenses >> static_cast<int>(a_hold)) & 1; }
 		Shop*       FindShop(std::uint32_t a_id);
 		Shop*       FindShopByUid(std::uint64_t a_uid);
 		RemoteShop* FindRemote(std::uint64_t a_uid);

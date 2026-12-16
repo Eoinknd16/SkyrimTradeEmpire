@@ -181,6 +181,44 @@ namespace ECO
 		return kBasePool[i] * Specialty(a_hold, a_category) * CitySize(a_hold);
 	}
 
+	const LicenseSeller& LicenseSellerFor(Hold a_hold)
+	{
+		// Hold stewards. Only the five market cities have stalls so far.
+		static const std::array<LicenseSeller, kHoldCount> kSellers{ {
+			{ { "Proventus Avenicci", "Brill" }, "Dragonsreach" },
+			{ { "Jorleif", "" }, "the Palace of the Kings" },
+			{ { "Anuriel", "" }, "Mistveil Keep" },
+			{ { "Falk Firebeard", "" }, "the Blue Palace" },
+			{ { "Raerek", "" }, "Understone Keep" },
+			{ { "Nenya", "" }, "the Jarl's Longhouse" },
+			{ { "", "" }, "the White Hall" },
+			{ { "Aslfur", "" }, "Highmoon Hall" },
+			{ { "Malur Seloth", "" }, "the Jarl's Longhouse" },
+		} };
+		const auto i = static_cast<std::size_t>(a_hold);
+		return kSellers[i < kHoldCount ? i : 0];
+	}
+
+	std::optional<Hold> HoldForLicenseSeller(std::string_view a_name)
+	{
+		if (a_name.empty()) {
+			return std::nullopt;
+		}
+		const auto same = [](std::string_view a, std::string_view b) {
+			return a.size() == b.size() && std::ranges::equal(a, b, [](char x, char y) {
+				return std::tolower(static_cast<unsigned char>(x)) == std::tolower(static_cast<unsigned char>(y));
+			});
+		};
+		for (std::size_t i = 0; i < kHoldCount; ++i) {
+			for (const auto name : LicenseSellerFor(static_cast<Hold>(i)).names) {
+				if (!name.empty() && same(name, a_name)) {
+					return static_cast<Hold>(i);
+				}
+			}
+		}
+		return std::nullopt;
+	}
+
 	std::optional<Hold> MarketCityAt(const RE::TESObjectREFR* a_ref)
 	{
 		const auto* world = a_ref ? a_ref->GetWorldspace() : nullptr;

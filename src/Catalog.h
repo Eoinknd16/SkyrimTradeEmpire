@@ -49,6 +49,16 @@ namespace ECO
 	// NPC customers a day for a category in a hold, before competition (design: customer pool).
 	float CustomerPool(Hold a_hold, Category a_category);
 
+	// Who sells trade licenses in a hold, and where to find them. Several names cover
+	// whoever holds the job after the civil war changes a court.
+	struct LicenseSeller
+	{
+		std::array<std::string_view, 2> names;
+		std::string_view                place;
+	};
+	const LicenseSeller& LicenseSellerFor(Hold a_hold);
+	std::optional<Hold>  HoldForLicenseSeller(std::string_view a_name);
+
 	// The market city whose walled worldspace the reference is standing in, if any.
 	// Phase 1 stalls: Whiterun, Riften, Windhelm, Solitude, Markarth.
 	std::optional<Hold> MarketCityAt(const RE::TESObjectREFR* a_ref);

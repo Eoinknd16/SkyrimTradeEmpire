@@ -2,6 +2,7 @@
 
 #include "Coop.h"
 #include "Notify.h"
+#include "Settings.h"
 #include "Shops.h"
 #include "Simulation.h"
 #include "State.h"
@@ -195,8 +196,38 @@ namespace ECO::Menus
 			});
 		}
 
+		// No license for this hold yet: say where to get one (or sell it here if the MCM says so).
+		void LicenseNeeded(Hold a_hold)
+		{
+			const auto& seller = LicenseSellerFor(a_hold);
+			if (Settings::Get().licenseFromMenu || seller.names[0].empty()) {
+				const std::string body = std::format(
+					"To trade in {} you need a trade license. It costs {} gold and lets you run shops anywhere in the hold.",
+					HoldName(a_hold), GoldText(Shops::kLicenseCost));
+				Show(body, { std::format("Buy license ({} gold)", GoldText(Shops::kLicenseCost)), "Cancel" }, [a_hold](std::uint8_t a_button) {
+					if (a_button == 0) {
+						Shops::BuyLicense(a_hold);
+					}
+				});
+				return;
+			}
+			State::Get().licenseAsked |= static_cast<std::uint16_t>(1u << static_cast<int>(a_hold));
+			const std::string body = std::format(
+				"You need a trade license before you can set up a stall in {}.\n\n"
+				"{}, the steward, sells them in {} for {} gold. Talk to the steward, and you'll be offered "
+				"a license when the conversation ends.\n\n"
+				"If the steward is gone, you can buy licenses from this menu instead: "
+				"turn on \"Buy licenses from the merchant menu\" in Mod Configuration.",
+				CityName(a_hold), seller.names[0], seller.place, GoldText(Shops::kLicenseCost));
+			Show(body, { "Close" }, [](std::uint8_t) {});
+		}
+
 		void OfferStall(Hold a_hold)
 		{
+			if (!State::Get().HasLicense(a_hold)) {
+				LicenseNeeded(a_hold);
+				return;
+			}
 			const std::string body = std::format(
 				"Set up a market stall in {}?\n\n"
 				"Permit: {} gold, then {} gold a week plus tax on what you sell.\n"
@@ -244,6 +275,18 @@ namespace ECO::Menus
 					break;
 				}
 			});
+	}
+
+	void OfferLicense(Hold a_hold, const std::string& a_seller)
+	{
+		const std::string body = std::format(
+			"{}: \"So you want to trade in {}? A license costs {} gold. It lets you run shops anywhere in the hold.\"",
+			a_seller, HoldName(a_hold), GoldText(Shops::kLicenseCost));
+		Show(body, { std::format("Buy license ({} gold)", GoldText(Shops::kLicenseCost)), "Not now" }, [a_hold](std::uint8_t a_button) {
+			if (a_button == 0) {
+				Shops::BuyLicense(a_hold);
+			}
+		});
 	}
 
 	void OpenRemoteShop(std::uint64_t a_uid)

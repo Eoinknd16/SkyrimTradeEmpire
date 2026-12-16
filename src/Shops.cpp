@@ -18,6 +18,8 @@ namespace ECO::Shops
 
 		// The shop whose stock chest is open in the container menu right now, or 0.
 		std::uint32_t g_openStockShop{ 0 };
+		// Who the player is talking to, caught when the dialogue menu opens.
+		std::string   g_speakerName;
 
 		RE::TESDataHandler* Data() { return RE::TESDataHandler::GetSingleton(); }
 
@@ -158,6 +160,24 @@ namespace ECO::Shops
 
 			RE::BSEventNotifyControl ProcessEvent(const RE::MenuOpenCloseEvent* a_event, RE::BSTEventSource<RE::MenuOpenCloseEvent>*) override
 			{
+				if (a_event && a_event->menuName == RE::DialogueMenu::MENU_NAME) {
+					if (a_event->opening) {
+						g_speakerName.clear();
+						if (auto* topics = RE::MenuTopicManager::GetSingleton()) {
+							auto speaker = topics->speaker.get();
+							const char* name = speaker ? speaker->GetDisplayFullName() : nullptr;
+							g_speakerName = name ? name : "";
+						}
+					} else if (!g_speakerName.empty()) {
+						SKSE::GetTaskInterface()->AddTask([name = std::exchange(g_speakerName, std::string{})]() {
+							const auto hold = HoldForLicenseSeller(name);
+							auto&      state = State::Get();
+							if (hold && !state.HasLicense(*hold) && ((state.licenseAsked >> static_cast<int>(*hold)) & 1)) {
+								Menus::OfferLicense(*hold, name);
+							}
+						});
+					}
+				}
 				if (a_event && !a_event->opening && a_event->menuName == RE::ContainerMenu::MENU_NAME && g_openStockShop != 0) {
 					SKSE::GetTaskInterface()->AddTask([]() {
 						const auto shopId = std::exchange(g_openStockShop, 0u);
@@ -236,6 +256,11 @@ namespace ECO::Shops
 	void OnGameReady()
 	{
 		g_openStockShop = 0;
+		// Shops set up before licenses existed keep trading: their holds count as licensed.
+		auto& state = State::Get();
+		for (const auto& shop : state.shops) {
+			state.licenses |= static_cast<std::uint16_t>(1u << static_cast<int>(shop.hold));
+		}
 		// Drop shops whose stall was removed from the world (e.g. by another mod or the console).
 		auto& shops = State::Get().shops;
 		for (auto& shop : shops) {
@@ -378,9 +403,28 @@ namespace ECO::Shops
 		return true;
 	}
 
+	void BuyLicense(Hold a_hold)
+	{
+		auto& state = State::Get();
+		if (state.HasLicense(a_hold)) {
+			return;
+		}
+		if (!TakePlayerGold(kLicenseCost)) {
+			Notify(std::format("A trade license costs {} gold", GoldText(kLicenseCost)));
+			return;
+		}
+		state.licenses |= static_cast<std::uint16_t>(1u << static_cast<int>(a_hold));
+		state.AddLedger(Simulation::CurrentHour(), 0, -kLicenseCost, std::format("Bought a trade license for {}", HoldName(a_hold)));
+		Notify(std::format("You can now trade in {}. Press the merchant menu key outdoors in {} to set up a stall.", HoldName(a_hold), CityName(a_hold)));
+	}
+
 	void SetUpStall(Hold a_hold)
 	{
 		auto& state = State::Get();
+		if (!state.HasLicense(a_hold)) {
+			Notify(std::format("You need a trade license for {} first", HoldName(a_hold)));
+			return;
+		}
 		auto* player = RE::PlayerCharacter::GetSingleton();
 		auto* base = StallBase();
 		if (!player || !base) {

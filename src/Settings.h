@@ -13,6 +13,7 @@ namespace ECO
 		int  incomePercent{ 100 };        // scales every shop's NPC sales (50-200)
 		bool robberies{ true };           // till robberies when a till holds a lot of gold
 		bool audits{ true };              // tax audits (used once the back room exists)
+		bool licenseFromMenu{ false };    // buy trade licenses from the merchant menu instead of the steward
 
 		static Settings& Get() noexcept
 		{

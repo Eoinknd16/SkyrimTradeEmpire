@@ -79,6 +79,15 @@
           }
         },
         {
+          "id": "bLicenseFromMenu:Economy",
+          "text": "Buy licenses from the merchant menu",
+          "help": "Normally you buy a hold's trade license from its steward. Turn this on to buy it from the merchant menu instead, for example if the steward is dead.",
+          "type": "toggle",
+          "valueOptions": {
+            "sourceType": "ModSettingBool"
+          }
+        },
+        {
           "text": "Risks",
           "type": "header"
         },

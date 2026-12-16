@@ -8,7 +8,7 @@ namespace ECO::Serialization
 	{
 		constexpr std::uint32_t kUniqueID = 'ECON';
 		constexpr std::uint32_t kRecordState = 'ESTA';
-		constexpr std::uint32_t kStateVersion = 2;  // 2: shop uid + party discount, party shops, purchases
+		constexpr std::uint32_t kStateVersion = 3;  // 2: shop uid + party discount, party shops, purchases; 3: trade licenses
 
 		template <class T>
 		bool Write(SKSE::SerializationInterface* a_intfc, const T& a_value)
@@ -124,6 +124,8 @@ namespace ECO::Serialization
 			for (const auto id : state.closedShops) {
 				Write(a_intfc, id);
 			}
+			Write(a_intfc, state.licenses);
+			Write(a_intfc, state.licenseAsked);
 			SKSE::log::info("Saved {} shop(s), {} party shop(s), {} pending purchase(s)", state.shops.size(), state.remoteShops.size(), state.pending.size());
 		}
 
@@ -247,6 +249,9 @@ namespace ECO::Serialization
 					return false;
 				}
 				state.closedShops.push_back(id);
+			}
+			if (a_version >= 3 && (!Read(a_intfc, state.licenses) || !Read(a_intfc, state.licenseAsked))) {
+				return false;
 			}
 			return true;
 		}

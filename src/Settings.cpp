@@ -101,12 +101,13 @@ namespace ECO
 			Read(p, L"Economy", L"iIncomePercent", fresh.incomePercent);
 			Read(p, L"Economy", L"bRobberies", fresh.robberies);
 			Read(p, L"Economy", L"bAudits", fresh.audits);
+			Read(p, L"Economy", L"bLicenseFromMenu", fresh.licenseFromMenu);
 		}
 		fresh.incomePercent = std::clamp(fresh.incomePercent, 50, 200);
 		*this = fresh;
 		g_fileTimes = CurrentFileTimes();
-		SKSE::log::info("Settings: menuKey={} notify={} saleNotify={} income={}% robberies={} audits={}",
-			menuKey, showNotifications, saleNotifications, incomePercent, robberies, audits);
+		SKSE::log::info("Settings: menuKey={} notify={} saleNotify={} income={}% robberies={} audits={} licenseFromMenu={}",
+			menuKey, showNotifications, saleNotifications, incomePercent, robberies, audits, licenseFromMenu);
 	}
 
 	bool Settings::ReloadIfChanged()

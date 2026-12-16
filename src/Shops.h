@@ -6,6 +6,7 @@
 namespace ECO::Shops
 {
 	inline constexpr std::uint32_t kStockSlots = 8;     // stock chests in the plugin (make_esp.py STOCK_SLOTS)
+	inline constexpr std::int32_t  kLicenseCost = 1000; // trade license, once per hold, from its steward
 	inline constexpr std::int32_t  kStallPermit = 300;  // gold to set up a market stall
 	inline constexpr std::int32_t  kStallWeeklyFee = 25;
 	inline constexpr std::int32_t  kStallValueCap = 50; // most a single item can be worth on a stall
@@ -38,6 +39,7 @@ namespace ECO::Shops
 
 	// Player actions (game thread). Each one shows its own messages.
 	void SetUpStall(Hold a_hold);
+	void BuyLicense(Hold a_hold);
 	void OpenStock(std::uint32_t a_shopId);
 	void CollectTill(std::uint32_t a_shopId);
 	void PackUp(std::uint32_t a_shopId);
