@@ -23,7 +23,10 @@ namespace ECO::Shops
 		RE::TESBoundObject* StallBase()
 		{
 			auto* handler = Data();
-			return handler ? handler->LookupForm<RE::TESBoundObject>(kStallBaseLocal, kPluginFile) : nullptr;
+			// The typed LookupForm<T> only matches an exact form type, and TESBoundObject isn't one,
+			// so look the form up untyped and cast.
+			auto* form = handler ? handler->LookupForm(kStallBaseLocal, kPluginFile) : nullptr;
+			return form ? form->As<RE::TESBoundObject>() : nullptr;
 		}
 
 		RE::TESObjectREFR* ChestInSlot(std::uint32_t a_slot)
