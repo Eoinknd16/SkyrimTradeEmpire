@@ -308,7 +308,7 @@ namespace ECO::Shops
 
 	std::optional<std::string> RejectReason(const Shop& a_shop, RE::InventoryEntryData& a_entry)
 	{
-		auto* object = a_entry.GetObject();
+		auto* object = a_entry.object;  // GetObject() is renamed by a Windows macro
 		if (!object) {
 			return std::nullopt;
 		}
