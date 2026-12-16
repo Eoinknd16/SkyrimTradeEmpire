@@ -6,7 +6,7 @@ An SKSE plugin that lets you run your own business in Skyrim, from a market stal
 
 ## What's in this version
 
-- **Market stalls.** Outdoors in Whiterun, Riften, Windhelm, Solitude or Markarth, press F6 to set up a stall in front of you. The permit costs 300 gold, plus 25 gold a week.
+- **Market stalls.** Outdoors in Whiterun, Riften, Windhelm, Solitude or Markarth, press F10 to set up a stall in front of you. The permit costs 300 gold, plus 25 gold a week.
 - **Stocking.** Activate your stall and choose Stock to open its stock chest. A stall sells anything worth up to 50 gold that isn't enchanted. Anything else goes back to your inventory, along with gold, keys and quest items.
 - **NPC sales.** Every game hour from 06:00 to 22:00, townsfolk buy from your stall. Gold goes into the till. Sleeping, waiting and fast travel catch up the hours you skipped.
 - **Competition.** Each city has a set number of customers for each kind of goods, shared between your stall and the town's merchants. Lower prices and better reputation win you a bigger share. Each city has its own specialties: weapons sell well in Whiterun, food in Markarth, and so on.

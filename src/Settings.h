@@ -5,7 +5,7 @@ namespace ECO
 	struct Settings
 	{
 		// [General]
-		int  menuKey{ 0x40 };             // F6 (DirectInput scan code): the merchant menu
+		int  menuKey{ 0x44 };             // F10 (DirectInput scan code): the merchant menu
 		bool showNotifications{ true };   // top-left messages (sales summaries, rank-ups, taxes)
 		bool saleNotifications{ true };   // "Sold Iron Dagger for 12 gold" while you tend your shop
 
