@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Catalog.h"
+#include "Trader.h"
 
 // Everything the mod keeps in the save (SKSE co-save). Game thread only.
 namespace ECO
@@ -15,6 +16,7 @@ namespace ECO
 
 	struct Shop
 	{
+		Trader::Type type{ Trader::Type::General };
 		std::uint32_t id{ 0 };              // local id (menus, ledger)
 		std::uint64_t uid{ 0 };             // party-wide id other players use to buy from it
 		Tier          tier{ Tier::Stall };
@@ -106,6 +108,13 @@ namespace ECO
 
 	struct State
 	{
+		std::uint32_t extraDays{};
+		bool bypassStorefront{};
+		Shop* Storefront()
+		{
+			for (auto& s : shops) if (s.tier==Tier::Storefront) return &s;
+			return nullptr;
+		}
 		std::uint64_t           seed{ 0 };        // shared randomness (sales rolls, events)
 		std::uint32_t           lastHour{ 0 };    // last game hour the simulation ran for
 		bool                    started{ false }; // lastHour is valid

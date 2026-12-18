@@ -2,12 +2,33 @@
 
 An SKSE plugin that lets you run your own business in Skyrim, from a market stall up to a trading house. NPC customers buy your stock over game time, and you collect the gold.
 
-> **Status: 0.4.1 development (regional markets + multiplayer ownership fix), experimental.** Built for a private group and not yet tested in-game. Back up your saves.
+> **Status: 0.5.0 Trader beta, experimental.** Built for a private group and not yet tested in-game. Back up your saves.
+
+## Quick start for the Trader beta
+
+Install the entire inner TradeEmpire.zip on each PC, including the updated ESP. Back up the .ess and matching .skse before testing. This version reads older saves and writes schema 6. Restore both backups to roll back. Use matching builds in co-op.
+
+Open the Skyrim console, type a command, close the console and resume gameplay. Wait for the notification or check F10. Each setting is consumed once. These change the local business on the current save and can affect party listings and prices.
+
+| Console command | Result |
+|---|---|
+| `set TE_SetXP to 250` | Sets total merchant XP and clears partial XP. Range 0 to 1,000,000. Does not fabricate stall revenue. |
+| `set TE_SetRep to 80` | Sets reputation on every locally owned shop. Range 0 to 100. |
+| `set TE_AdvanceDays to 7` | Adds 1 to 30 days to this save's business clock. Runs sales, fees, tax, robbery rolls and market decay. Does not change Skyrim time. Test on a separate save. |
+| `set TE_UnlockTier to 2` | Bypasses rank, sales, speech and stall age for renting. Set to 1 to restore normal checks. No change to XP, licenses, gold or other players. |
+
+## Renting a storefront
+
+Choose **F10 > Rent storefront** to see progress. Reach 250 XP, sell 2,500 gold through your current stall, keep it seven days and reach Speech 30. Stand outdoors in one of the five licensed market cities with space ahead, away from your stall. Choose a specialty and confirm the 2,000 gold signing fee. The city trade license is still required. Rent of 100 gold plus tax is collected every seven business days from opening. F10 > My storefront and F10 > My stall manage separate counters, tills and stock. Ending the lease returns stock and settles debts without refunding the fee.
+
+This first installment uses the existing outdoor Whiterun counter model. Separate interiors, back rooms and the four smaller capitals remain planned. Eight specialties use broad item categories. The counter accepts 40 distinct base item types worth up to 500 gold each, including enchanted items within that limit. Check returned stock when closing the chest. Customers are capped at 15 per day and sales continue at full rate while away.
+
+For a co-op test, rent one counter beside an existing business with enough room between them. Stock both. Verify the other player sees Browse only, buy the last item, check the correct till and reconnect. End the lease and confirm only the rented counter disappears. Repeat with the other player as owner.
 
 ## What's in this version
 
 - **Trade licenses.** Before trading in a hold, buy its trade license from the steward (Proventus Avenicci in Dragonsreach, Jorleif in the Palace of the Kings, Anuriel in Mistveil Keep, Falk Firebeard in the Blue Palace, Raerek in Understone Keep). It costs 1,000 gold, once per hold. Press F10 in the city to be told who to see; when you finish talking to the steward, you're offered the license. If the steward is dead, an MCM option lets you buy it from the menu instead.
-- **Market stalls.** With the license, use F10 > My business outdoors in Whiterun, Riften, Windhelm, Solitude or Markarth to set up a stall in front of you. The permit costs 300 gold, plus 25 gold a week.
+- **Market stalls.** With the license, use F10 > My stall outdoors in Whiterun, Riften, Windhelm, Solitude or Markarth to set up a stall in front of you. The permit costs 300 gold, plus 25 gold a week.
 - **Stocking.** Activate your stall and choose Stock to open its stock chest. A stall sells anything worth up to 50 gold that isn't enchanted. Anything else goes back to your inventory, along with gold, keys and quest items.
 - **NPC sales.** Every game hour from 06:00 to 22:00, townsfolk buy from your stall. Gold goes into the till. Sleeping, waiting and fast travel catch up the hours you skipped.
 - **Competition.** Each city has a set number of customers for each kind of goods, shared between your stall and the town's merchants. Lower prices and better reputation win you a bigger share. Each city has its own specialties: weapons sell well in Whiterun, food in Markarth, and so on.
@@ -18,7 +39,7 @@ An SKSE plugin that lets you run your own business in Skyrim, from a market stal
 - **Reputation.** It starts at 30 and rises by 1 for every 500 gold sold. It drops if prices are over 150% or the stall sits empty for 3 days.
 - **Weekly bill.** Every 7 days the stall pays its permit fee and tax from the till: 10% on the first 2,000 gold of sales, 15% on the next 3,000, and 20% above that. If the till can't cover it, the shop owes the rest.
 - **Till robberies.** A till holding over 1,000 gold has a 2% chance a day of losing a quarter of it. Collect your gold often, or turn robberies off in the MCM.
-- **Merchant rank.** You earn 1 XP for every 10 gold sold. The ranks are Peddler, Trader (250 XP), Merchant (1,500) and Master merchant (5,000). Higher tiers unlock in later phases.
+- **Merchant rank.** You earn 1 XP for every 10 gold sold. The ranks are Peddler, Trader (250 XP), Merchant (1,500) and Master merchant (5,000). Trader opens the storefront path. Buildings and trading houses are still planned.
 - **Sales ledger.** The latest sales, bills and robberies for each shop.
 - **Buying from party members (Skyrim Together).** Every player's stall appears in everyone else's world. Activate one and choose Browse: pick an item and quantity at the owner’s quoted price. Gold is reserved, and the owner confirms the sale before you receive the goods. Requests while the owner is offline wait until they reconnect.
 - **Party discount.** Under Prices, set how much less party members pay (0%, 10%, 25% or 50%). NPC customers always pay full price.

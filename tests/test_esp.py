@@ -22,6 +22,15 @@ def records(data):
     assert pos == len(data)
 
 class EspTests(unittest.TestCase):
+    def test_console_requests(self):
+        forms = {form & 0xFFFFFF: (sig, payload) for sig, form, payload in records(esp.build()) if form}
+        for index,name in enumerate(("TE_SetXP","TE_SetRep","TE_AdvanceDays","TE_UnlockTier")):
+            sig, payload = forms[0x821 + index]
+            self.assertEqual(sig, b"GLOB")
+            self.assertIn(name.encode()+b"\0", payload)
+            self.assertEqual(struct.unpack("<f",payload[-4:])[0], -1)
+        self.assertEqual(len(forms), 18)
+
     def test_stall_roles(self):
         forms = {form & 0xFFFFFF: (sig, payload) for sig, form, payload in records(esp.build()) if form}
         self.assertEqual(forms[0x801][0], b"ACTI")

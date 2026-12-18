@@ -84,13 +84,16 @@ namespace ECO::Shops
 				return;
 			}
 			std::vector<std::string> returned;
+			unsigned stacks=0;
 			auto                     inventory = chest->GetInventory();
 			for (auto& [object, data] : inventory) {
 				auto& [count, entry] = data;
 				if (!object || count <= 0 || !entry) {
 					continue;
 				}
-				if (auto reason = RejectReason(*shop, *entry)) {
+				auto reason=RejectReason(*shop,*entry);
+				if (!reason && shop->tier==Tier::Storefront && ++stacks>40) reason="Storefront full (40 distinct goods)";
+				if (reason) {
 					MoveEntry(chest, player, object, count, entry.get());
 					returned.push_back(*reason);
 				}
@@ -338,7 +341,7 @@ namespace ECO::Shops
 				continue;
 			}
 			const auto category = Categorize(object);
-			if (!category) {
+			if (!category || RejectReason(a_shop,*entry)) {
 				continue;
 			}
 			const char* name = entry->GetDisplayName();
@@ -385,6 +388,8 @@ namespace ECO::Shops
 		if (!Categorize(object)) {
 			return std::format("{} can't be sold in a shop", name);
 		}
+		if (a_shop.tier==Tier::Storefront && !Trader::Accepts(a_shop.type,*Categorize(object),a_entry.GetValue()))
+			return std::format("{} must match the specialty and be worth at most 500 gold",name);
 		if (a_shop.tier == Tier::Stall) {
 			if (a_entry.IsEnchanted()) {
 				return std::format("Market stalls can't sell enchanted items like {}", name);
@@ -439,7 +444,28 @@ namespace ECO::Shops
 		Notify(std::format("You can now trade in {}. Press the merchant menu key outdoors in {} to set up a stall.", HoldName(a_hold), CityName(a_hold)));
 	}
 
-	void SetUpStall(Hold a_hold)
+	std::string LeaseRequirements(bool& ready)
+	{
+		auto& state=State::Get();
+		const auto* stall=state.StallOf();
+		auto* player=RE::PlayerCharacter::GetSingleton();
+		const auto day=Simulation::CurrentHour()/24;
+		const auto age=stall && day>=stall->openedDay ? day-stall->openedDay : 0u;
+		const auto sales=stall ? stall->lifetimeSales : 0;
+		const int speech=player ? static_cast<int>(player->GetActorValue(RE::ActorValue::kSpeech)) : 0;
+		ready=state.bypassStorefront || Trader::Eligible(state.xp,sales,speech,age);
+		if (state.bypassStorefront) return "Developer override active";
+		return std::format("XP {}/250   Stall sales {}/2500 gold\nSpeech {}/30   Days with current stall {}/7",state.xp,sales,speech,age);
+	}
+
+	static bool Overlap(Hold hold,const RE::NiPoint3& pos)
+	{
+		for (auto& s : State::Get().shops)
+			if (s.hold==hold) if (auto* ref=Counter(s); ref && ref->GetPosition().GetDistance(pos)<560.f) return true;
+		return false;
+	}
+
+	void SetUpStall(Hold a_hold, std::optional<Trader::Type> type)
 	{
 		auto& state = State::Get();
 		if (!state.HasLicense(a_hold)) {
@@ -452,7 +478,13 @@ namespace ECO::Shops
 			Notify(std::format("Couldn't set up a stall: {} isn't loaded", kPluginFile));
 			return;
 		}
-		if (state.StallOf()) {
+		const auto cost=type ? 2000 : kStallPermit;
+		if (type) {
+			bool ready{};
+			auto requirements=LeaseRequirements(ready);
+			if (state.Storefront()) { Notify("You already rent a storefront"); return; }
+			if (!ready || static_cast<unsigned>(*type)>=Trader::names.size()) { Notify(requirements); return; }
+		} else if (state.StallOf()) {
 			Notify("You already have a market stall. Pack it up first to move it.");
 			return;
 		}
@@ -466,18 +498,19 @@ namespace ECO::Shops
 		auto position = player->GetPosition();
 		position.x += std::sin(angle) * 280.0f;
 		position.y += std::cos(angle) * 280.0f;
-		if (Coop::PositionOccupied(player, position)) {
-			Notify("A party member already has a stall at that spot. Move a little further away.");
+		if (Overlap(a_hold,position) || Coop::PositionOccupied(player, position)) {
+			Notify("A shop is already at that spot. Move a little further away.");
 			return;
 		}
-		if (!TakePlayerGold(kStallPermit)) {
-			Notify(std::format("A market stall permit costs {} gold", GoldText(kStallPermit)));
+		if (!ChestInSlot(*slot)) { Notify("Missing stock chest. Check TradeEmpire.esp."); return; }
+		if (!TakePlayerGold(cost)) {
+			Notify(std::format("Opening this shop costs {} gold", GoldText(cost)));
 			return;
 		}
 
 		auto counter = player->PlaceObjectAtMe(base, true);
 		if (!counter) {
-			GivePlayerGold(kStallPermit);
+			GivePlayerGold(cost);
 			Notify("Couldn't set up a stall here");
 			return;
 		}
@@ -497,15 +530,16 @@ namespace ECO::Shops
 		Shop shop;
 		shop.id = state.nextShopId++;
 		shop.uid = NewUid();
-		shop.tier = Tier::Stall;
+		shop.tier = type ? Tier::Storefront : Tier::Stall;
+		if (type) shop.type=*type;
 		shop.hold = a_hold;
 		shop.counterRef = counter->GetFormID();
 		shop.stockSlot = *slot;
 		shop.openedDay = Simulation::CurrentHour() / 24;
 		state.shops.push_back(shop);
 		Coop::MarkDirty(shop.uid);
-		state.AddLedger(Simulation::CurrentHour(), shop.id, -kStallPermit, "Bought a market stall permit");
-		Notify(std::format("You set up a market stall in {}. Use it to stock it and set prices.", CityName(a_hold)));
+		state.AddLedger(Simulation::CurrentHour(), shop.id, -cost, type ? "Signed a storefront lease" : "Bought a market stall permit");
+		Notify(std::format("Opened your {}. Use it to stock it and set prices.", ShopTitle(shop)));
 		SKSE::log::info("Stall {} set up in {} (counter {:08X}, slot {})", shop.id, CityName(a_hold), shop.counterRef, *slot);
 	}
 
@@ -523,7 +557,7 @@ namespace ECO::Shops
 		auto pos = player->GetPosition();
 		pos.x += std::sin(angle) * 280.0f;
 		pos.y += std::cos(angle) * 280.0f;
-		if (Coop::PositionOccupied(player, pos)) {
+		if (Overlap(shop->hold,pos) || Coop::PositionOccupied(player, pos)) {
 			Notify("Move further away from the party stall before restoring yours.");
 			return;
 		}
@@ -536,7 +570,7 @@ namespace ECO::Shops
 		counter->SetAngle(RE::NiPoint3{ 0.0f, 0.0f, angle + std::numbers::pi_v<float> });
 		shop->counterRef = counter->GetFormID();
 		Coop::MarkDirty(shop->uid);
-		Notify("Restored your stall. Its stock, till and permit are unchanged.");
+		Notify("Restored your counter. Stock and till are unchanged.");
 	}
 
 	bool StockEditing(std::uint32_t id)
@@ -584,9 +618,14 @@ namespace ECO::Shops
 		auto* shop = state.FindShop(a_shopId);
 		auto* player = RE::PlayerCharacter::GetSingleton();
 		if (!shop || !player || !IsTending(*shop)) {
-			Notify("You must be at your own stall to pack it up.");
+			Notify("You must be at your own counter to pack it up.");
 			return;
 		}
+		if (shop->debt>shop->till && PlayerGold()<shop->debt-shop->till) {
+			Notify("Cover the outstanding balance before closing this shop");
+			return;
+		}
+		if (!StockChest(*shop) || StockEditing(a_shopId)) { Notify("Stock unavailable"); return; }
 		// Stock back to the player.
 		if (auto* chest = StockChest(*shop)) {
 			auto inventory = chest->GetInventory();
@@ -613,7 +652,7 @@ namespace ECO::Shops
 		}
 		const auto title = ShopTitle(*shop);
 		Coop::ShopClosed(shop->uid);
-		state.AddLedger(Simulation::CurrentHour(), shop->id, std::max(payout, 0), "Packed up the stall");
+		state.AddLedger(Simulation::CurrentHour(), shop->id, std::max(payout, 0), "Closed the shop");
 		std::erase_if(state.shops, [a_shopId](const Shop& s) { return s.id == a_shopId; });
 		Notify(payout > 0 ? std::format("You packed up your {} and collected {} gold", title, payout) :
 		                    std::format("You packed up your {}", title));

@@ -1,4 +1,5 @@
 #include "Simulation.h"
+#include "Version.h"
 
 #include "Coop.h"
 #include "Notify.h"
@@ -52,7 +53,7 @@ namespace ECO::Simulation
 
 		float WeeklyFee(const Shop& a_shop)
 		{
-			return a_shop.tier == Tier::Stall ? static_cast<float>(Shops::kStallWeeklyFee) : 0.0f;
+			return a_shop.tier == Tier::Stall ? static_cast<float>(Shops::kStallWeeklyFee) : 100.0f;
 		}
 
 		// How strongly a shop pulls customers (design doc: NPC sales).
@@ -211,7 +212,7 @@ namespace ECO::Simulation
 
 			std::string text = std::format("Weekly bill: {} gold tax on {} gold of sales", GoldText(tax), GoldText(a_shop.weekSales));
 			if (fee > 0) {
-				text += std::format(", {} gold permit fee", fee);
+				text += std::format(", {} gold {}", fee, a_shop.tier==Tier::Storefront ? "rent" : "permit fee");
 			}
 			state.AddLedger(a_day * 24, a_shop.id, -paid, text);
 			if (a_shop.debt > 0) {
@@ -234,7 +235,7 @@ namespace ECO::Simulation
 			for (auto& shop : state.shops) {
 				if (hourOfDay == 0) {
 					NewDay(shop, day);
-					if (day % 7 == 0) {
+					if (shop.tier==Tier::Storefront ? (day>shop.openedDay && (day-shop.openedDay)%7==0) : day%7==0) {
 						WeeklyBill(shop, day);
 					}
 				}
@@ -287,7 +288,45 @@ namespace ECO::Simulation
 	{
 		auto* calendar = RE::Calendar::GetSingleton();
 		const float hours = calendar ? calendar->GetHoursPassed() : 0.0f;
-		return hours > 0.0f ? static_cast<std::uint32_t>(std::floor(hours)) : 0u;
+		return (hours > 0.0f ? static_cast<std::uint32_t>(std::floor(hours)) : 0u) + State::Get().extraDays*24u;
+	}
+
+	// Skyrim "set" globals are one-shot requests. Consume only on the game thread.
+	static void Commands()
+	{
+		auto* data=RE::TESDataHandler::GetSingleton();
+		if (!data) return;
+		auto& state=State::Get();
+		for (int i=0;i<4;++i) {
+			auto* g=data->LookupForm<RE::TESGlobal>(0x821+i,kPluginFile);
+			if (!g || g->value==-1.0f) continue;
+			auto raw=g->value;
+			g->value=-1.0f;
+			if (!Trader::Valid(i,raw)) { Notify("Invalid Trade Empire command value"); continue; }
+			auto v=static_cast<int>(raw);
+			if (i==0) {
+				state.xp=v;
+				state.xpProgress=0;
+				Notify(std::format("Trade Empire: {} XP, {}",v,state.CurrentRank().title));
+			} else if (i==1) {
+				for (auto& s : state.shops) {
+					s.reputation=static_cast<float>(v);
+					s.repProgress=0;
+					Coop::MarkDirty(s.uid);
+				}
+				Notify(std::format("Reputation set to {} for {} owned shops",v,state.shops.size()));
+			} else if (i==2) {
+				if (state.extraDays+v>100000 || std::ranges::any_of(state.shops,[](const Shop& s){ return Shops::StockEditing(s.id); })) {
+					Notify("Can't advance the business clock right now");
+					continue;
+				}
+				state.extraDays+=v;
+				Notify(std::format("Simulating {} additional business days",v));
+			} else {
+				state.bypassStorefront=v==2;
+				Notify(state.bypassStorefront ? "Storefront milestones bypassed. License and rent still required." : "Normal storefront milestones restored");
+			}
+		}
 	}
 
 	void Tick()
@@ -314,13 +353,14 @@ namespace ECO::Simulation
 		Coop::Tick();
 
 		auto&      state = State::Get();
-		const auto now = CurrentHour();
+		auto now = CurrentHour();
 		if (!state.started || now < state.lastHour) {
 			// New game, first load with the mod, or a save from before the clock was set.
 			state.started = true;
 			state.lastHour = now;
-			return;
 		}
+		Commands();
+		now = CurrentHour();
 
 		// Coming back to a shop shows what it sold while you were gone.
 		static std::set<std::uint32_t> tendingBefore;

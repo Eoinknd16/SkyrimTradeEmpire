@@ -8,7 +8,7 @@ namespace ECO::Serialization
 	{
 		constexpr std::uint32_t kUniqueID = 'ECON';
 		constexpr std::uint32_t kRecordState = 'ESTA';
-		constexpr std::uint32_t kStateVersion = 5;  // 2: shop uid + party discount, party shops, purchases; 3: trade licenses; 4: regional supply; 5: authenticated shops and receipts
+		constexpr std::uint32_t kStateVersion = 6;  // 2: shop uid + party discount, party shops, purchases; 3: trade licenses; 4: regional supply; 5: authenticated shops and receipts
 
 		template <class T>
 		bool Write(SKSE::SerializationInterface* a_intfc, const T& a_value)
@@ -150,6 +150,9 @@ namespace ECO::Serialization
 				Write(a_intfc, uid);
 				WriteString(a_intfc, owner);
 			}
+			Write(a_intfc,state.extraDays);
+			Write(a_intfc,static_cast<std::uint8_t>(state.bypassStorefront));
+			for (auto& shop : state.shops) Write(a_intfc,static_cast<std::uint8_t>(shop.type));
 			SKSE::log::info("Saved {} shop(s), {} party shop(s), {} pending purchase(s)", state.shops.size(), state.remoteShops.size(), state.pending.size());
 		}
 
@@ -311,6 +314,16 @@ namespace ECO::Serialization
 					std::string owner;
 					if (!Read(a_intfc, uid) || !ReadString(a_intfc, owner)) return false;
 					state.remoteClosed.emplace(uid, std::move(owner));
+				}
+			}
+			if (a_version>=6) {
+				std::uint8_t bypass{};
+				if (!Read(a_intfc,state.extraDays) || state.extraDays>100000 || !Read(a_intfc,bypass)) return false;
+				state.bypassStorefront=bypass!=0;
+				for (auto& shop : state.shops) {
+					std::uint8_t type{};
+					if (!Read(a_intfc,type) || type>=Trader::names.size()) return false;
+					shop.type=static_cast<Trader::Type>(type);
 				}
 			}
 			return true;
