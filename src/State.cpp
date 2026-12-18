@@ -1,6 +1,7 @@
 #include "State.h"
 
 #include "Settings.h"
+#include "Coop.h"
 
 namespace ECO
 {
@@ -74,7 +75,7 @@ namespace ECO
 
 	std::int32_t ShopPrice(const Shop& a_shop, Category a_category, std::int32_t a_value)
 	{
-		const auto rate = Settings::Get().regionalPrices ? State::Get().market.Rate(a_shop.hold, a_category) : Market::kNormal;
+		const auto rate = Settings::Get().regionalPrices ? Coop::MarketRate(a_shop.hold, a_category) : Market::kNormal;
 		return Market::Price(a_value, rate, a_shop.markupPercent);
 	}
 

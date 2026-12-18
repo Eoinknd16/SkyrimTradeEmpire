@@ -18,6 +18,8 @@ namespace ECO::Shops
 	void OnGameReady();
 
 	RE::TESBoundObject* StallBase();
+	RE::TESBoundObject* RemoteStallBase();
+	void RestoreStall(std::uint32_t a_shopId);
 	RE::TESObjectREFR* StockChest(const Shop& a_shop);
 	RE::TESObjectREFR* Counter(const Shop& a_shop);
 	bool               IsTending(const Shop& a_shop);
@@ -41,6 +43,7 @@ namespace ECO::Shops
 	void SetUpStall(Hold a_hold);
 	void BuyLicense(Hold a_hold);
 	void OpenStock(std::uint32_t a_shopId);
+	bool StockEditing(std::uint32_t id);
 	void CollectTill(std::uint32_t a_shopId);
 	void PackUp(std::uint32_t a_shopId);
 

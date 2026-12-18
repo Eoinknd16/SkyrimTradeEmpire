@@ -1,4 +1,4 @@
-# Trade Empire 0.4 development / phase 3a
+# Trade Empire regional market tests (0.4.1 development)
 
 This is an experimental update. Make a separate backup of both the Skyrim save
 and its matching SKSE co-save. Install the same build on all co-op clients.
@@ -8,11 +8,11 @@ and its matching SKSE co-save. Install the same build on all co-op clients.
 - Added regional shop rates for all nine holds, using the existing economic categories.
 - Added persistent category supply; actual shop sales raise supply, reducing local prices.
 - Added daily 10% supply recovery, including skipped game hours.
-- Added a market report to the existing merchant/stall menus; no new ESP records.
+- Added a market report to the existing merchant/stall menus.
 - Added an MCM switch to restore base-value shop prices (default: regional prices on).
 - Party listings publish the owner's calculated rate, including markup and discount.
-  Buyers keep the listed quote they browsed even if a newer listing arrives.
-- Appended supply data to co-save schema v4; v1–3 records remain readable.
+  Stale quotes are rejected/refunded in protocol v2.
+- Supply data added in schema v4 is retained in v5; v1–3 records remain readable.
 - Added standalone market regression tests to normal builds.
 
 ## In-game tests (not yet verified)
@@ -37,19 +37,17 @@ and its matching SKSE co-save. Install the same build on all co-op clients.
    confirm the quoted cost, item removal and owner's till. Verify the owner
    gets the local supply change once, not again when a purchase message retries.
    While browsing, have the owner adjust prices and publish a new listing;
-   the current browse session should retain the initial quote.
+   the old quote should not authorize an outdated sale.
 7. Save both clients, reload, and confirm the stall state, pending purchases and
-   local regional supply are retained. Test existing offline purchase behaviour
-   on disposable saves only; the simultaneous last-item race remains unresolved.
+   local regional supply are retained. Follow the [co-op checklist](PLAYTEST-COOP.md) for offline orders and simultaneous last-item purchases.
 8. Check that vanilla merchants retain their original price behaviour, and that
    the existing license and weekly-tax paths still function.
 
 ## Not in this update
 
-Shared party-market authority, purchase-driven shortages, vanilla barter hooks,
+Persistent server-side market authority, purchase-driven shortages, vanilla barter hooks,
 individual merchant business health and gold, prosperity/world events, physical
 market-report notes, wanted boards and partnerships remain future work. The initial
 75 basis points per sold unit and the category-wide specialties need playtesting.
 
-No new interior or placement records, Papyrus changes, or network protocol version
-changes are required by this update. Do not downgrade upgraded co-saves.
+The 0.4.1 ESP adds a separate party stall activator; install the complete matching package on every client. Do not downgrade upgraded co-saves.

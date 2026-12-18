@@ -55,11 +55,12 @@ namespace ECO
 		Tier                 tier{ Tier::Stall };
 		std::int32_t         markupPercent{ 100 };
 		std::int32_t         partyDiscount{ 0 };
-		std::string          world;       // worldspace editor ID
+		std::string          world;       // portable worldspace FormKey (v5); legacy saves used editor ID
 		RE::NiPoint3         position;
 		float                angle{ 0.0f };
 		std::vector<Listing> stock;
 		RE::FormID           counterRef{ 0 };  // our local copy of their stall (created reference)
+		bool                 trusted{ false }; // received via authenticated v2 transport, not legacy cache
 	};
 
 	// Something we bought from a party member's shop that they haven't confirmed yet.
@@ -70,6 +71,15 @@ namespace ECO
 		std::string   key;
 		std::int32_t  count{ 0 };
 		std::int32_t  paid{ 0 };
+		std::string   owner;  // empty means legacy optimistic v1 purchase; never replay as v2
+	};
+
+	struct PurchaseReceipt
+	{
+		std::uint64_t id{ 0 };
+		std::uint64_t shopUid{ 0 };
+		std::string buyer;
+		std::int32_t accepted{ 0 }; // number actually removed at the owner's shop
 	};
 
 	struct LedgerLine
@@ -110,6 +120,8 @@ namespace ECO
 		std::vector<RemoteShop> remoteShops;
 		std::vector<PendingPurchase> pending;     // our purchases waiting for the owner
 		std::deque<std::uint64_t>    applied;     // purchases from others already applied to our shops
+		std::vector<PurchaseReceipt> receipts; // durable v2 decisions; duplicate requests replay the same result
+		std::map<std::uint64_t, std::string> remoteClosed; // authenticated closure tombstones
 		std::deque<std::uint64_t>    closedShops; // our packed-up shops, so late purchases can still be settled
 
 		static State& Get() noexcept

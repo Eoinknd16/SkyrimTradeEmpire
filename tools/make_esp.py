@@ -3,6 +3,7 @@
 - 0x800  QUST  The quest that gives the mod its Mod Configuration page (MCM Helper).
 - 0x801  ACTI  The market stall counter. The DLL places one in the world when a player
                sets up a stall, and opens the shop menu when it's activated.
+- 0x804  ACTI  Separate read-only party stall, same model, never grants owner controls.
 - 0x802  CONT  The stock chest base.
 - 0x803  CELL  A small interior cell nobody can reach, holding the stock chests.
 - 0x810+ REFR  Stock chests, one per shop slot (STOCK_SLOTS of them). Shops keep their
@@ -26,6 +27,7 @@ MASTERS = ["Skyrim.esm"]
 SELF_INDEX = len(MASTERS)               # our own forms use the index after our masters
 QUEST_ID = (SELF_INDEX << 24) | 0x800   # first FormID available to an ESL
 STALL_BASE_ID = (SELF_INDEX << 24) | 0x801
+REMOTE_STALL_BASE_ID = (SELF_INDEX << 24) | 0x804
 CHEST_BASE_ID = (SELF_INDEX << 24) | 0x802
 STORAGE_CELL_ID = (SELF_INDEX << 24) | 0x803
 FIRST_CHEST_REF = 0x810                  # the DLL looks these up as "TradeEmpire.esp|810" and up
@@ -34,8 +36,9 @@ MIRROR_CHEST_REF = 0x820                 # Coop.cpp kMirrorChestLocal
 PLAYER_REF = 0x00000014                  # Skyrim.esm "Player" reference (master index 0)
 FORM_VERSION = 44                        # Skyrim SE records
 
-# A vanilla shop counter mesh, used as the market stall until there's a proper stall model.
-STALL_MODEL = "Clutter\\CounterSet\\CounterCornerOut01.nif"
+# Vanilla Whiterun market stand; resolve it from the installed game assets.
+# No model files are redistributed.
+STALL_MODEL = r"Architecture\Whiterun\WRBuildings\WRMarketStand01.nif"
 
 
 def zstring(text):
@@ -104,11 +107,13 @@ def quest():
     return record("QUST", QUEST_ID, payload)
 
 
-def stall_base():
-    return record("ACTI", STALL_BASE_ID, b"".join([
-        subrecord("EDID", zstring(PLUGIN_NAME + "_MarketStall")),
-        subrecord("OBND", struct.pack("<6h", -64, -64, 0, 64, 64, 96)),
-        subrecord("FULL", zstring("Market Stall")),
+def stall_base(remote=False):
+    form_id = REMOTE_STALL_BASE_ID if remote else STALL_BASE_ID
+    editor_id = "_PartyMarketStall" if remote else "_MarketStall"
+    return record("ACTI", form_id, b"".join([
+        subrecord("EDID", zstring(PLUGIN_NAME + editor_id)),
+        subrecord("OBND", struct.pack("<6h", -128, -128, 0, 128, 128, 256)),
+        subrecord("FULL", zstring("Party Market Stall" if remote else "Market Stall")),
         subrecord("MODL", zstring(STALL_MODEL)),
     ]))
 
@@ -161,13 +166,13 @@ def header(num_records):
 
 def build():
     # Top-level groups in the game's usual order: ACTI, CONT, QUST, CELL.
-    activators = group("ACTI", [stall_base()])
+    activators = group("ACTI", [stall_base(), stall_base(remote=True)])
     containers = group("CONT", [chest_base()])
     quests = group("QUST", [quest()])
     cells = storage_cell_tree()
     # Records (ACTI, CONT, QUST, CELL, stock chests, browse chest) + groups (4 top-level + block, sub-block,
     # cell children, persistent children).
-    num_records = 4 + STOCK_SLOTS + 1 + 4 + 4
+    num_records = 5 + STOCK_SLOTS + 1 + 4 + 4
     return header(num_records) + activators + containers + quests + cells
 
 

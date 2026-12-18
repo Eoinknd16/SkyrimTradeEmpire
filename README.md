@@ -2,12 +2,12 @@
 
 An SKSE plugin that lets you run your own business in Skyrim, from a market stall up to a trading house. NPC customers buy your stock over game time, and you collect the gold.
 
-> **Status: phase 3a (0.4 development), experimental.** Built for a private group and not yet tested in-game. Back up your saves.
+> **Status: 0.4.1 development (regional markets + multiplayer ownership fix), experimental.** Built for a private group and not yet tested in-game. Back up your saves.
 
 ## What's in this version
 
 - **Trade licenses.** Before trading in a hold, buy its trade license from the steward (Proventus Avenicci in Dragonsreach, Jorleif in the Palace of the Kings, Anuriel in Mistveil Keep, Falk Firebeard in the Blue Palace, Raerek in Understone Keep). It costs 1,000 gold, once per hold. Press F10 in the city to be told who to see; when you finish talking to the steward, you're offered the license. If the steward is dead, an MCM option lets you buy it from the menu instead.
-- **Market stalls.** With the license, press F10 outdoors in Whiterun, Riften, Windhelm, Solitude or Markarth to set up a stall in front of you. The permit costs 300 gold, plus 25 gold a week.
+- **Market stalls.** With the license, use F10 > My business outdoors in Whiterun, Riften, Windhelm, Solitude or Markarth to set up a stall in front of you. The permit costs 300 gold, plus 25 gold a week.
 - **Stocking.** Activate your stall and choose Stock to open its stock chest. A stall sells anything worth up to 50 gold that isn't enchanted. Anything else goes back to your inventory, along with gold, keys and quest items.
 - **NPC sales.** Every game hour from 06:00 to 22:00, townsfolk buy from your stall. Gold goes into the till. Sleeping, waiting and fast travel catch up the hours you skipped.
 - **Competition.** Each city has a set number of customers for each kind of goods, shared between your stall and the town's merchants. Lower prices and better reputation win you a bigger share. Each city has its own specialties: weapons sell well in Whiterun, food in Markarth, and so on.
@@ -20,11 +20,11 @@ An SKSE plugin that lets you run your own business in Skyrim, from a market stal
 - **Till robberies.** A till holding over 1,000 gold has a 2% chance a day of losing a quarter of it. Collect your gold often, or turn robberies off in the MCM.
 - **Merchant rank.** You earn 1 XP for every 10 gold sold. The ranks are Peddler, Trader (250 XP), Merchant (1,500) and Master merchant (5,000). Higher tiers unlock in later phases.
 - **Sales ledger.** The latest sales, bills and robberies for each shop.
-- **Buying from party members (Skyrim Together).** Every player's stall appears in everyone else's world. Activate one and choose Browse: taking an item out buys it at the owner's price, and the gold goes into their till. Purchases made while the owner is offline are delivered the next time you're both online.
+- **Buying from party members (Skyrim Together).** Every player's stall appears in everyone else's world. Activate one and choose Browse: pick an item and quantity at the owner’s quoted price. Gold is reserved, and the owner confirms the sale before you receive the goods. Requests while the owner is offline wait until they reconnect.
 - **Party discount.** Under Prices, set how much less party members pay (0%, 10%, 25% or 50%). NPC customers always pay full price.
 - **Settings menu.** Esc > Mod Configuration > Trade Empire: menu key, messages, income slider (50% to 200%), regional pricing, and robbery and audit toggles.
 
-Co-op needs [STR Plugin Messaging API](https://www.nexusmods.com/skyrimspecialedition/mods/188907), the same as TogetherSync. Without it, or in single-player, everything else works and the co-op parts stay off.
+Co-op needs [STR Plugin Messaging API](https://github.com/Caelvanost/STRPluginMessagingAPI) on both clients and its matching server relay. Everyone must use the same Trade Empire version. Use distinct STR usernames on a trusted private server; the protocol currently broadcasts server-wide. See the [multiplayer playtest checklist](docs/PLAYTEST-COOP.md). Without it, or in single-player, everything else works and the co-op parts stay off.
 
 ## Requirements
 
@@ -44,21 +44,19 @@ Co-op needs [STR Plugin Messaging API](https://www.nexusmods.com/skyrimspecialed
 
 ## How it works
 
-- The stall in the world is a counter placed where you set it up. Its stock is kept in a real chest in a hidden cell, so the game saves your stock and the normal container menu works.
+- The stall uses Skyrim’s existing Whiterun market stand model. Owned stalls and party mirrors use distinct activator records, even though they look the same. Its stock is kept in a real chest in a hidden cell, so the game saves your stock and the normal container menu works.
 - The economy runs on the game clock. Each game hour, each shop's share of the city's customers is rolled for every kind of goods it has in stock. Rolls use a seed saved with your game, so the same save gives the same results.
-- Shops, the till, reputation, rank, regional supply and the ledger are saved in the SKSE co-save. Version 1–3 co-saves load with normal regional supply. Do not downgrade a save written by the newer DLL.
-- In Skyrim Together, each owner sends their shops to the party: where they stand, and a list of their stock. Everyone else keeps a copy in their save. Browsing fills a hidden chest with that list. A purchase goes to the owner's game, which takes the item out of the real stock, puts the gold in the till and confirms it. Unconfirmed purchases are saved and sent again until they are.
+- Shops, the till, reputation, rank, regional supply and the ledger are saved in the SKSE co-save. Version 1–3 co-saves load with normal regional supply. Schema v5 preserves existing shops and v4 supply while adding authenticated listings, transaction receipts and closure records. Do not downgrade a save written by the newer DLL.
+- In Skyrim Together, each owner sends their shops to the party: where they stand, and a list of their stock. Receivers create their own read-only mirror using the authenticated sender and a persistent shop ID, never a remote runtime FormID. Browsing uses a quoted item menu instead of a mirrored inventory chest. The owner alone removes real stock and credits the till; the buyer receives the accepted quantity only after a confirmation. Saved pending requests and receipts support idempotent retry. Heartbeats replay listings, closures and market snapshots.
 
 ## Known limitations
 
 - Not tested in-game yet. Check the log (below) if something doesn't work.
 - Stalls can be set up anywhere outdoors in the five market cities, not only in the market square.
-- The stall uses a vanilla shop counter model until it has a proper stall model.
-- If two players buy the last of an item at the same moment while its owner is offline, both get one. The owner is paid for both.
-- If Skyrim Together also copies the owner's stall into your world, you may see two counters in the same spot. Either one works.
+- Existing saves may contain untracked legacy stall duplicates. The migration only removes known safe mirrors; use F10 > Party shops if activation fails.
 - The town's own merchants are a fixed competitor for now. Their own business simulation, with gold that rises and falls, is still planned.
-- Phase 3a market supply is local to each save. Each owner publishes actual current item quotes in co-op; a party-wide market, vanilla merchant transactions and buying-driven shortages are not implemented yet.
-- Party listings are quoted when browsing begins. The existing optimistic/offline purchase protocol is unchanged, so last-item conflicts are still a limitation.
+- Connected clients exchange their regional supply contributions and calculate a combined rate. This converges through snapshots, not a persistent server ledger. Differences in game clocks and offline clients can lead to different rates. Vanilla merchant transactions and buying-driven shortages are not implemented yet.
+- Purchases from stale listings are rejected/refunded. An offline owner must return before reserved gold can settle; independent save rollback is not supported. V1 and v2 cannot trade with each other. The full in-game multiplayer test is pending.
 - Regional prices only affect Trade Empire shops in this version. Vanilla barter, prosperity, physical market reports and NPC merchant gold/restocking are future phases.
 
 ## Logs
@@ -89,4 +87,4 @@ cmake --build build-market
 ctest --test-dir build-market --output-on-failure
 ```
 
-See [the 0.4 playtest checklist](docs/PLAYTEST-0.4.md) before upgrading an important save.
+See [regional market tests](docs/PLAYTEST-0.4.md) and [the multiplayer playtest checklist](docs/PLAYTEST-COOP.md) before upgrading an important save.

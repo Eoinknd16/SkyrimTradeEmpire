@@ -35,6 +35,7 @@ namespace
 			break;
 		case SKSE::MessagingInterface::kPreLoadGame:
 			ECO::Simulation::SetInGame(false);
+			ECO::Coop::OnGameLoading();
 			break;
 		case SKSE::MessagingInterface::kPostLoadGame:
 		case SKSE::MessagingInterface::kNewGame:

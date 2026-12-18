@@ -72,6 +72,9 @@ namespace ECO::Net
 			in.payload.assign(static_cast<const char*>(a_message->data), a_message->size);
 			in.senderName = a_message->sender.displayName ? a_message->sender.displayName : "";
 			in.sender = a_message->sender.connectionID;
+			if (channel->name == kMeChannel && in.sender != LocalConnectionID()) {
+				return;
+			}
 			if (!in.senderName.empty()) {
 				std::scoped_lock lock(g_lock);
 				if (std::string_view(channel->name) == kMeChannel) {
@@ -120,7 +123,7 @@ namespace ECO::Net
 					continue;
 				}
 				const auto result = g_api->registerChannel(channel->name.c_str(), &OnReceive, channel.get(), &channel->handle);
-				if (result == STRPM::Result::kOk || result == STRPM::Result::kChannelAlreadyRegistered) {
+				if (result == STRPM::Result::kOk) {
 					channel->registered = true;
 					SKSE::log::info("Registered channel {}", channel->name);
 				} else {
@@ -187,6 +190,10 @@ namespace ECO::Net
 			return false;
 		}
 		g_api = api;
+		auto identity = std::make_unique<Channel>();
+		identity->name = kMeChannel;
+		identity->handler = [](Incoming&&) {};
+		g_channels.push_back(std::move(identity));
 		SKSE::log::info("Connected to STR Plugin Messaging API (interface v{})", api->version);
 
 		if (auto queryResolver = reinterpret_cast<STRPM::QueryResolverFn>(GetProcAddress(module, STRPM::kQueryResolverExport))) {
@@ -207,21 +214,37 @@ namespace ECO::Net
 	bool IsReady() noexcept
 	{
 		std::scoped_lock lock(g_lock);
-		return g_api != nullptr;
+		return g_api && std::ranges::all_of(g_channels, [](const auto& channel) { return channel->registered; });
 	}
 
-	bool IsConnected() noexcept
+	STRPM::ConnectionID LocalConnectionID() noexcept
 	{
 		const STRPM::MessagingInterface* api = nullptr;
 		{
 			std::scoped_lock lock(g_lock);
 			api = g_api;
 		}
-		if (!api || !api->getLocalConnectionID) {
-			return false;
-		}
 		STRPM::ConnectionID id = 0;
-		return api->getLocalConnectionID(&id) == STRPM::Result::kOk && id != 0;
+		return api && api->getLocalConnectionID && api->getLocalConnectionID(&id) == STRPM::Result::kOk ? id : 0;
+	}
+
+	bool IsConnected() noexcept
+	{
+		return LocalConnectionID() != 0;
+	}
+
+	std::string ConfirmedOwnName()
+	{
+		std::scoped_lock lock(g_lock);
+		return g_ownName;
+	}
+
+	void ResetIdentity()
+	{
+		std::scoped_lock lock(g_lock);
+		g_ownName.clear();
+		g_whoAmINonce = 0;
+		g_seen.clear();
 	}
 
 	void RegisterChannel(const char* a_channel, Handler a_handler)
