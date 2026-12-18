@@ -41,6 +41,7 @@ namespace ECO::Coop
 		{
 			std::uint64_t                       uid{ 0 };
 			std::map<std::string, std::int32_t> before;
+			std::map<std::string, std::int32_t> quotes; // actual owner quotes when browsing started
 			bool                                active{ false };
 		} g_browse;
 
@@ -131,10 +132,14 @@ namespace ECO::Coop
 			auto inventory = chest->GetInventory();
 			for (auto& [object, data] : inventory) {
 				auto& [count, entry] = data;
-				if (!object || count <= 0 || !entry || !Categorize(object)) {
+				if (!object || count <= 0 || !entry) {
 					continue;
 				}
-				const auto price = PartyPrice(a_shop, std::max(0, entry->GetValue()));
+				const auto category = Categorize(object);
+				if (!category) {
+					continue;
+				}
+				const auto price = PartyPrice(a_shop, *category, std::max(0, entry->GetValue()));
 				const auto add = [&](std::string a_key, std::int32_t a_count) {
 					if (a_key.empty() || a_count <= 0) {
 						return;
@@ -232,7 +237,7 @@ namespace ECO::Coop
 			for (std::size_t i = 1; i < a_lines.size(); ++i) {
 				const auto f = Split(a_lines[i], '\t');
 				Listing    listing;
-				if (f.size() >= 4 && f[0] == "I" && Parse(f[1], listing.count) && Parse(f[2], listing.price) && listing.count > 0) {
+				if (f.size() >= 4 && f[0] == "I" && Parse(f[1], listing.count) && Parse(f[2], listing.price) && listing.count > 0 && listing.price > 0) {
 					listing.key = ItemCodec::Canonical(f[3]);
 					incoming.stock.push_back(std::move(listing));
 				}
@@ -298,6 +303,12 @@ namespace ECO::Coop
 				const auto who = a_buyer.empty() ? std::string("A party member") : a_buyer;
 				const auto what = a_count > 1 ? std::format("{} x{}", ItemCodec::DisplayName(a_key), a_count) : ItemCodec::DisplayName(a_key);
 				Simulation::RecordSale(*shop, a_paid, Simulation::CurrentHour(), std::format("{} bought {}", who, what));
+				// Don't add phantom supply when two offline buyers bought the same item.
+				if (removed > 0) {
+					if (const auto category = Categorize(ItemCodec::DecodeBase(a_key))) {
+						Simulation::RecordMarketSale(*shop, *category, removed);
+					}
+				}
 				Notify(std::format("{} bought {} from your {} for {} gold", who, what, ShopTitle(*shop), GoldText(a_paid)));
 				MarkDirty(shop->uid);
 			}
@@ -380,7 +391,7 @@ namespace ECO::Coop
 			auto* shop = state.FindRemote(g_browse.uid);
 			auto* chest = MirrorChest();
 			auto* player = RE::PlayerCharacter::GetSingleton();
-			if (!shop || !chest || !player) {
+			if (!chest || !player) {
 				return;
 			}
 			const auto now = ItemCodec::Snapshot(chest);
@@ -403,13 +414,21 @@ namespace ECO::Coop
 					continue;
 				}
 				const auto taken = was - is;
-				auto       listing = std::ranges::find(shop->stock, key, &Listing::key);
+				const auto quote = g_browse.quotes.find(key);
 				const auto name = ItemCodec::DisplayName(key);
-				if (listing == shop->stock.end()) {
+				if (!shop || quote == g_browse.quotes.end() || quote->second <= 0) {
 					ItemCodec::RemoveFrom(player, key, taken, chest);
+					Notify("This listing is no longer available");
 					continue;
 				}
-				const auto cost = listing->price * taken;
+				// A listing refresh must not silently change the quote during browsing.
+				const auto total = static_cast<std::int64_t>(quote->second) * taken;
+				if (total > std::numeric_limits<std::int32_t>::max()) {
+					ItemCodec::RemoveFrom(player, key, taken, chest);
+					Notify("That purchase is too large");
+					continue;
+				}
+				const auto cost = static_cast<std::int32_t>(total);
 				if (!Shops::TakePlayerGold(cost)) {
 					ItemCodec::RemoveFrom(player, key, taken, chest);
 					Notify(std::format("You can't afford {} ({} gold)", name, GoldText(cost)));
@@ -611,17 +630,19 @@ namespace ECO::Coop
 		}
 		ClearContainer(chest);
 		std::int32_t shown = 0;
+		std::map<std::string, std::int32_t> quotes;
 		for (const auto& listing : shop->stock) {
 			const auto count = listing.count - PendingCount(a_uid, listing.key);
-			if (count > 0 && ItemCodec::AddTo(chest, listing.key, count)) {
+			if (count > 0 && listing.price > 0 && ItemCodec::AddTo(chest, listing.key, count)) {
 				shown += count;
+				quotes[listing.key] = listing.price;
 			}
 		}
 		if (shown == 0) {
 			Notify("There's nothing for sale here right now");
 			return;
 		}
-		g_browse = { a_uid, ItemCodec::Snapshot(chest), true };
+		g_browse = { a_uid, ItemCodec::Snapshot(chest), std::move(quotes), true };
 		SKSE::GetTaskInterface()->AddTask([handle = chest->CreateRefHandle()]() {
 			auto  ref = handle.get();
 			auto* player = RE::PlayerCharacter::GetSingleton();

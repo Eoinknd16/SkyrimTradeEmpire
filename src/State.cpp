@@ -1,5 +1,7 @@
 #include "State.h"
 
+#include "Settings.h"
+
 namespace ECO
 {
 	Shop* State::FindShop(std::uint32_t a_id)
@@ -70,16 +72,15 @@ namespace ECO
 		}
 	}
 
-	std::int32_t ShopPrice(const Shop& a_shop, std::int32_t a_value)
+	std::int32_t ShopPrice(const Shop& a_shop, Category a_category, std::int32_t a_value)
 	{
-		const auto price = static_cast<double>(std::max(a_value, 0)) * a_shop.markupPercent / 100.0;
-		return std::max<std::int32_t>(1, static_cast<std::int32_t>(std::lround(price)));
+		const auto rate = Settings::Get().regionalPrices ? State::Get().market.Rate(a_shop.hold, a_category) : Market::kNormal;
+		return Market::Price(a_value, rate, a_shop.markupPercent);
 	}
 
-	std::int32_t PartyPrice(const Shop& a_shop, std::int32_t a_value)
+	std::int32_t PartyPrice(const Shop& a_shop, Category a_category, std::int32_t a_value)
 	{
-		const auto price = static_cast<double>(ShopPrice(a_shop, a_value)) * (100 - std::clamp(a_shop.partyDiscount, 0, 90)) / 100.0;
-		return std::max<std::int32_t>(1, static_cast<std::int32_t>(std::lround(price)));
+		return Market::Discount(ShopPrice(a_shop, a_category, a_value), a_shop.partyDiscount);
 	}
 
 	std::uint64_t NewUid()
