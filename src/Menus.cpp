@@ -1,6 +1,7 @@
 #include "Menus.h"
 
 #include "Coop.h"
+#include "ItemCodec.h"
 #include "Notify.h"
 #include "Settings.h"
 #include "Shops.h"
@@ -58,7 +59,6 @@ namespace ECO::Menus
 
 		void ShowMarketReport(Hold a_hold, bool a_secondPage = false)
 		{
-			const auto& market = State::Get().market;
 			const bool enabled = Settings::Get().regionalPrices;
 			std::string body = std::format("{} market report\n\n", CityName(a_hold));
 			body += enabled ? "Current shop selling rates (100% = base value).\n" :
@@ -67,8 +67,8 @@ namespace ECO::Menus
 			const std::size_t last = std::min(first + 7, kCategoryCount);
 			for (auto i = first; i < last; ++i) {
 				const auto category = static_cast<Category>(i);
-				const auto rate = enabled ? market.Rate(a_hold, category) : Market::kNormal;
-				const auto pressure = enabled ? market.Pressure(a_hold, category) : 0;
+				const auto rate = enabled ? Coop::MarketRate(a_hold, category) : Market::kNormal;
+				const auto pressure = enabled ? Coop::MarketPressure(a_hold, category) : 0;
 				body += std::format("\n{}: {}%", CategoryName(category), (rate + 50) / 100);
 				if (pressure >= 100) {
 					body += std::format(" (surplus {}%)", (pressure + 50) / 100);
@@ -238,18 +238,118 @@ namespace ECO::Menus
 			});
 		}
 
-		// Your shop when you're not standing at it.
+		// Your business from the hotkey when away, including a safe missing-stall repair.
 		void ShowRemote(const Shop& a_shop)
 		{
-			const auto  id = a_shop.id;
+			const auto id = a_shop.id;
 			std::string body = ShopSummary(a_shop);
-			body += "\n\nGo to the stall to stock it, change prices or collect the till.";
-			Show(body, { "Sales ledger", "Market report", "Close" }, [id](std::uint8_t a_button) {
-				if (a_button == 0) {
-					ShowLedger(id, false);
-				} else if (a_button == 1) {
-					ShowMarketHolds();
+			if (!Shops::Counter(a_shop)) {
+				body += "\n\nYour stall reference is missing. Restore it outdoors in the original city; stock and money are preserved.";
+				Show(body, { "Restore stall", "Sales ledger", "Close" }, [id](std::uint8_t button) {
+					if (button == 0) Shops::RestoreStall(id);
+					else if (button == 1) ShowLedger(id, false);
+				});
+			} else {
+				body += "\n\nGo to your stall to stock it, change prices or collect the till.";
+				Show(body, { "Sales ledger", "Market report", "Close" }, [id](std::uint8_t button) {
+					if (button == 0) ShowLedger(id, false);
+					else if (button == 1) ShowMarketHolds();
+				});
+			}
+		}
+
+		void ShowRemoteStock(std::uint64_t uid, std::size_t page = 0);
+
+		void ShowBuyQuantity(std::uint64_t uid, std::string key, std::int32_t price)
+		{
+			const auto* shop = State::Get().FindRemote(uid);
+			if (!shop || !Coop::CanBrowse(*shop)) return;
+			const auto item = std::ranges::find(shop->stock, key, &Listing::key);
+			if (item == shop->stock.end() || item->price != price) {
+				Notify("Stock or price changed. Browse again.");
+				ShowRemoteStock(uid);
+				return;
+			}
+			const auto available = std::min(Coop::Available(*shop, *item), 1000);
+			std::vector<std::int32_t> amounts;
+			std::vector<std::string> buttons;
+			for (const auto count : { 1, 5, 10, available }) {
+				if (count <= 0 || count > available || std::ranges::find(amounts, count) != amounts.end()) continue;
+				const auto total = static_cast<std::int64_t>(price) * count;
+				if (total > std::numeric_limits<std::int32_t>::max()) continue;
+				amounts.push_back(count);
+				buttons.push_back(std::format("Buy {} ({} gold)", count, GoldText(total)));
+			}
+			buttons.emplace_back("Back");
+			Show(std::format("{}\n{} available, {} gold each.\n\nGold is reserved until the owner confirms the stock and price.", ItemCodec::DisplayName(key), available, GoldText(price)),
+				buttons, [uid, key = std::move(key), price, amounts = std::move(amounts)](std::uint8_t button) {
+					if (button < amounts.size()) Coop::RequestPurchase(uid, key, amounts[button], price);
+					else ShowRemoteStock(uid);
+				});
+		}
+
+		void ShowRemoteStock(std::uint64_t uid, std::size_t page)
+		{
+			const auto* shop = State::Get().FindRemote(uid);
+			if (!shop || !Coop::CanBrowse(*shop)) {
+				Notify("This party shop is not nearby or multiplayer is disconnected.");
+				return;
+			}
+			std::vector<Listing> items;
+			for (const auto& listing : shop->stock) {
+				if (Coop::Available(*shop, listing) > 0) items.push_back(listing);
+			}
+			constexpr std::size_t perPage = 4;
+			if (page * perPage >= items.size()) page = 0;
+			const auto first = page * perPage;
+			const auto end = std::min(first + perPage, items.size());
+			std::vector<Listing> visible;
+			std::vector<std::string> buttons;
+			std::string body = Coop::RemoteTitle(*shop) + "\n\n";
+			for (auto i = first; i < end; ++i) {
+				const auto& item = items[i];
+				body += std::format("{}: {} in stock, {} gold each\n", ItemCodec::DisplayName(item.key),
+					Coop::Available(*shop, item), GoldText(item.price));
+				buttons.push_back(std::format("Buy {}", ItemCodec::DisplayName(item.key)));
+				visible.push_back(item);
+			}
+			if (visible.empty()) body += "Nothing is available right now.";
+			const bool more = end < items.size() || page > 0;
+			if (more) buttons.emplace_back(end < items.size() ? "Next page" : "First page");
+			buttons.emplace_back("Back");
+			Show(body, buttons, [uid, visible = std::move(visible), more, next = end < items.size() ? page + 1 : 0](std::uint8_t button) {
+				if (button < visible.size()) ShowBuyQuantity(uid, visible[button].key, visible[button].price);
+				else if (button == visible.size() && more) ShowRemoteStock(uid, next);
+				else OpenRemoteShop(uid);
+			});
+		}
+
+		void ShowPartyShops(std::size_t page = 0)
+		{
+			const auto ids = Coop::NearbyShops();
+			constexpr std::size_t perPage = 4;
+			if (page * perPage >= ids.size()) page = 0;
+			const auto first = page * perPage;
+			const auto end = std::min(first + perPage, ids.size());
+			std::vector<std::uint64_t> visible;
+			std::vector<std::string> buttons;
+			for (auto i = first; i < end; ++i) {
+				if (const auto* shop = State::Get().FindRemote(ids[i])) {
+					visible.push_back(shop->uid);
+					buttons.push_back(Coop::RemoteTitle(*shop));
 				}
+			}
+			auto body = Coop::Status();
+			body += visible.empty() ? "\n\nNo party shops nearby. If your friend is beside you, check that both use v2 and the server STRPM relay is loaded." :
+				"\n\nNearby shops (buyer access only):";
+			const bool more = end < ids.size() || page > 0;
+			if (more) buttons.emplace_back(end < ids.size() ? "Next page" : "First page");
+			buttons.emplace_back("Refresh");
+			buttons.emplace_back("Close");
+			Show(body, buttons, [visible = std::move(visible), more, next = end < ids.size() ? page + 1 : 0](std::uint8_t button) {
+				if (button < visible.size()) OpenRemoteShop(visible[button]);
+				else if (more && button == visible.size()) ShowPartyShops(next);
+				else if (button == visible.size() + (more ? 1 : 0)) ShowPartyShops();
 			});
 		}
 
@@ -357,57 +457,45 @@ namespace ECO::Menus
 		});
 	}
 
-	void OpenRemoteShop(std::uint64_t a_uid)
+	void OpenRemoteShop(std::uint64_t uid)
 	{
-		const auto* shop = State::Get().FindRemote(a_uid);
-		if (!shop) {
+		const auto* shop = State::Get().FindRemote(uid);
+		if (!shop || !Coop::CanBrowse(*shop)) {
+			Notify("This party shop is not nearby or multiplayer is disconnected.");
 			return;
 		}
-		std::int32_t items = 0;
-		for (const auto& listing : shop->stock) {
-			items += listing.count;
-		}
-		std::string body = Coop::RemoteTitle(*shop) + "\n\n";
-		body += std::format("In stock: {} item{}\n", items, items == 1 ? "" : "s");
-		body += std::format("Owner markup: {}%", shop->markupPercent);
-		if (shop->partyDiscount > 0) {
-			body += std::format(", less a {}% party discount", shop->partyDiscount);
-		}
-		body += "\n\nThe owner's listed rates are used when you browse. Taking an item out buys it, and the actual price is shown in a message. "
-		        "The gold goes to the owner, even if they're offline.";
-		Show(body, { "Browse", "Close" }, [a_uid](std::uint8_t a_button) {
-			if (a_button == 0) {
-				Coop::Browse(a_uid);
-			}
+		std::int64_t items = 0;
+		for (const auto& listing : shop->stock) items += Coop::Available(*shop, listing);
+		const auto body = std::format("{}\n\n{} items listed. Owner markup: {}%, party discount: {}%.\n\nBuy from the owner's listing. Gold is reserved, and goods are delivered after confirmation.",
+			Coop::RemoteTitle(*shop), items, shop->markupPercent, shop->partyDiscount);
+		Show(body, { "Browse", "Close" }, [uid](std::uint8_t button) {
+			if (button == 0) ShowRemoteStock(uid);
 		});
 	}
 
 	void OpenFromHotkey()
 	{
-		auto* player = RE::PlayerCharacter::GetSingleton();
-		if (!player) {
-			return;
-		}
-		auto& state = State::Get();
-		if (auto* stall = state.StallOf()) {
-			OpenShop(stall->id);
-			return;
-		}
-		if (player->GetParentCell() && player->GetParentCell()->IsInteriorCell()) {
-			// fall through to the "where to go" message
-		} else if (const auto hold = MarketCityAt(player)) {
-			OfferStall(*hold);
-			return;
-		}
-		const std::string body = std::format(
-			"You don't have a shop yet.\n\n"
-			"Go to Whiterun, Riften, Windhelm, Solitude or Markarth and press this key "
-			"outdoors in the city to set up a market stall.\n\n{}",
-			RankLine());
-		Show(body, { "Market report", "Close" }, [](std::uint8_t a_button) {
-			if (a_button == 0) {
-				ShowMarketHolds();
-			}
-		});
+		Show("Trade Empire\n\n" + RankLine(), { "My business", "Party shops", "Market report", "Close" },
+			[](std::uint8_t button) {
+				if (button == 1) {
+					ShowPartyShops();
+				} else if (button == 2) {
+					ShowMarketHolds();
+				} else if (button == 0) {
+					auto* player = RE::PlayerCharacter::GetSingleton();
+					if (!player) return;
+					if (auto* stall = State::Get().StallOf()) {
+						OpenShop(stall->id);
+					} else if (player->GetParentCell() && !player->GetParentCell()->IsInteriorCell()) {
+						if (const auto hold = MarketCityAt(player)) {
+							OfferStall(*hold);
+							return;
+						}
+						Notify("Go outdoors to a supported market city to set up a stall.");
+					} else {
+						Notify("Go outdoors to a supported market city to set up a stall.");
+					}
+				}
+			});
 	}
 }

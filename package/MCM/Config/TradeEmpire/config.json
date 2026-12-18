@@ -27,7 +27,7 @@
         {
           "id": "iMenuHotkey:General",
           "text": "Merchant menu key",
-          "help": "Opens your shop when you're at it, or lets you set up a market stall when you're outdoors in Whiterun, Riften, Windhelm, Solitude or Markarth.",
+          "help": "Opens the merchant hub: My business, Party shops and Market report. Set up stalls outdoors in the five market cities.",
           "type": "keymap",
           "ignoreConflicts": false,
           "valueOptions": {

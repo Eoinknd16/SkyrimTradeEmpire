@@ -1,4 +1,5 @@
 #include "Market.h"
+#include "CoopRules.h"
 
 #include <cstdlib>
 #include <iostream>
@@ -77,5 +78,42 @@ int main()
 			Check(rate >= 8000 && rate <= 13500, "valid specialty for every hold/category");
 		}
 	}
-	std::cout << checks << " market checks passed\n";
+	// Shared rates depend on the sum, not who publishes first or which player is local.
+	Check(Market::RateForPressure(H::Whiterun, C::Weapons, 1000 + 3000) == 7200, "combined party pressure");
+	Check(Market::RateForPressure(H::Whiterun, C::Weapons, 3000 + 1000) == 7200, "peer order independent");
+	Check(Market::CombinedPressure(4000 + 4000) == 4000, "party pressure cap");
+	Check(Market::AgedPressure(3000, 1) == 2700, "offline contribution fades");
+	Check(Market::AgedPressure(-4000, 100000) == 0, "offline catchup bounded");
+	using namespace CoopRules;
+	Check(StallAccess(true, false, true, false, false) == Access::Owner, "owned record only");
+	Check(StallAccess(false, true, false, true, true) == Access::Buyer, "party stall buyer only");
+	Check(StallAccess(true, false, false, true, true) == Access::None, "legacy wrong base fails closed");
+	Check(StallAccess(true, false, true, true, true) == Access::None, "ambiguous ref fails closed");
+	Check(StallAccess(false, true, true, false, true) == Access::None, "remote base cannot grant owner controls");
+	Check(StallAccess(false, true, false, true, false) == Access::None, "disconnected or out of range");
+	Check(StallAccess(true, false, false, false, true) == Access::None, "unregistered stall has no owner controls");
+	Check(AcceptSender(1, 2, "Friend"), "authenticated peer accepted");
+	Check(!AcceptSender(1, 1, "Self"), "loopback rejected");
+	Check(!AcceptSender(1, 0, "Unknown"), "anonymous sender rejected");
+	Check(!AcceptSender(1, 2, ""), "missing authenticated name rejected");
+	Check(OwnerMatches("Eoin", "Eoin"), "only owner can update listing");
+	Check(!OwnerMatches("Eoin", "Friend"), "different owner rejected");
+	Check(!OwnerMatches("", ""), "legacy pending cannot settle");
+	Check(FreshRevision(11, 10, true), "new listing on same connection");
+	Check(!FreshRevision(9, 10, true), "stale listing rejected");
+	Check(!FreshRevision(10, 10, true), "duplicate listing rejected");
+	Check(FreshRevision(1, 100, false), "new connection accepts fresh listing after reconnect");
+	Check(Cost(3, 10) == 30, "buy total");
+	Check(Cost(1001, 1) == 0, "bounded purchase quantity");
+	Check(Cost(1000, INT32_MAX) == 0, "overflow rejected");
+	Check(CanSettle(1, 10, 1, 10), "first buyer takes last item");
+	Check(!CanSettle(1, 10, 0, 10), "second buyer cannot duplicate last item");
+	Check(!CanSettle(1, 10, 1, 12), "changed price rejected");
+	Check(Refund(100, 10, 7) == 30, "partial settlement refunds difference");
+	Check(Refund(100, 10, 0) == 100, "rejected purchase refunds all escrow");
+	Check(Refund(100, 10, 10) == 0, "full settlement keeps gold");
+	Check(Refund(100, 10, 11) < 0, "invalid settlement rejected");
+	Check(Refund(100, 3, 2) < 0, "invalid nonintegral quote rejected");
+
+	std::cout << checks << " market and co-op rule checks passed\n";
 }

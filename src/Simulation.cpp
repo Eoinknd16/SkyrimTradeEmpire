@@ -94,7 +94,7 @@ namespace ECO::Simulation
 		{
 			auto&      state = State::Get();
 			const auto perDay = CustomersPerDay(a_shop);
-			if (a_shop.customersToday >= perDay) {
+			if (a_shop.customersToday >= perDay || Shops::StockEditing(a_shop.id)) {
 				return;
 			}
 			auto stock = Shops::ReadStock(a_shop);
@@ -229,9 +229,7 @@ namespace ECO::Simulation
 			const auto day = a_hour / 24;
 			// Global per-save market tick, not once per shop (including days with no shops).
 			if (hourOfDay == 0 && state.market.Decay()) {
-				for (const auto& shop : state.shops) {
-					Coop::MarkDirty(shop.uid);
-				}
+				Coop::MarkMarketDirty();
 			}
 			for (auto& shop : state.shops) {
 				if (hourOfDay == 0) {
@@ -280,12 +278,9 @@ namespace ECO::Simulation
 			!state.market.Trade(a_shop.hold, a_category, a_count)) {
 			return;
 		}
-		// All listings in this hold now use the changed market price.
-		for (const auto& shop : state.shops) {
-			if (shop.hold == a_shop.hold) {
-				Coop::MarkDirty(shop.uid);
-			}
-		}
+		// Publish only our own supply contribution; peers combine snapshots without
+		// re-applying each other's sales.
+		Coop::MarkMarketDirty();
 	}
 
 	std::uint32_t CurrentHour()

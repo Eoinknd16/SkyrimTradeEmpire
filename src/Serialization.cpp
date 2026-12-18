@@ -8,7 +8,7 @@ namespace ECO::Serialization
 	{
 		constexpr std::uint32_t kUniqueID = 'ECON';
 		constexpr std::uint32_t kRecordState = 'ESTA';
-		constexpr std::uint32_t kStateVersion = 4;  // 2: shop uid + party discount, party shops, purchases; 3: trade licenses; 4: regional supply
+		constexpr std::uint32_t kStateVersion = 5;  // 2: shop uid + party discount, party shops, purchases; 3: trade licenses; 4: regional supply; 5: authenticated shops and receipts
 
 		template <class T>
 		bool Write(SKSE::SerializationInterface* a_intfc, const T& a_value)
@@ -130,6 +130,25 @@ namespace ECO::Serialization
 				for (const auto supply : hold) {
 					Write(a_intfc, supply);
 				}
+			}
+			// Appended schema v5 preserves the byte layout of versions 1-4.
+			for (const auto& shop : state.remoteShops) {
+				Write(a_intfc, static_cast<std::uint8_t>(shop.trusted));
+			}
+			for (const auto& p : state.pending) {
+				WriteString(a_intfc, p.owner);
+			}
+			Write(a_intfc, static_cast<std::uint32_t>(state.receipts.size()));
+			for (const auto& receipt : state.receipts) {
+				Write(a_intfc, receipt.id);
+				Write(a_intfc, receipt.shopUid);
+				WriteString(a_intfc, receipt.buyer);
+				Write(a_intfc, receipt.accepted);
+			}
+			Write(a_intfc, static_cast<std::uint32_t>(state.remoteClosed.size()));
+			for (const auto& [uid, owner] : state.remoteClosed) {
+				Write(a_intfc, uid);
+				WriteString(a_intfc, owner);
 			}
 			SKSE::log::info("Saved {} shop(s), {} party shop(s), {} pending purchase(s)", state.shops.size(), state.remoteShops.size(), state.pending.size());
 		}
@@ -267,6 +286,31 @@ namespace ECO::Serialization
 						}
 						supply = std::clamp<std::int32_t>(supply, -Market::kMaxPressure, Market::kMaxPressure);
 					}
+				}
+			}
+			if (a_version >= 5) {
+				for (auto& shop : state.remoteShops) {
+					std::uint8_t trusted{};
+					if (!Read(a_intfc, trusted)) return false;
+					shop.trusted = trusted != 0;
+				}
+				for (auto& p : state.pending) {
+					if (!ReadString(a_intfc, p.owner)) return false;
+				}
+				std::uint32_t count{};
+				if (!Read(a_intfc, count) || count > 100000) return false;
+				for (std::uint32_t i = 0; i < count; ++i) {
+					PurchaseReceipt receipt;
+					if (!Read(a_intfc, receipt.id) || !Read(a_intfc, receipt.shopUid) ||
+						!ReadString(a_intfc, receipt.buyer) || !Read(a_intfc, receipt.accepted)) return false;
+					state.receipts.push_back(std::move(receipt));
+				}
+				if (!Read(a_intfc, count) || count > 20000) return false;
+				for (std::uint32_t i = 0; i < count; ++i) {
+					std::uint64_t uid{};
+					std::string owner;
+					if (!Read(a_intfc, uid) || !ReadString(a_intfc, owner)) return false;
+					state.remoteClosed.emplace(uid, std::move(owner));
 				}
 			}
 			return true;

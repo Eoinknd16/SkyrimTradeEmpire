@@ -118,6 +118,27 @@ namespace ECO
 			}
 		};
 
+		// Shared market snapshots are separate owner contributions. Sum first and
+		// clamp once; iteration order cannot change the effective regional price.
+		constexpr int CombinedPressure(std::int64_t a_total)
+		{
+			return static_cast<int>(std::clamp<std::int64_t>(a_total, -kMaxPressure, kMaxPressure));
+		}
+
+		constexpr int RateForPressure(Hold hold, Category category, std::int64_t total)
+		{
+			return Valid(hold, category) ? Specialty(hold, category) *
+				(kNormal - CombinedPressure(total)) / kNormal : kNormal;
+		}
+
+		constexpr int AgedPressure(int pressure, std::uint32_t elapsedDays)
+		{
+			pressure = CombinedPressure(pressure);
+			// A capped pressure always reaches zero quickly; don't loop years.
+			for (std::uint32_t day = 0; pressure && day < elapsedDays; ++day) pressure = pressure * 9 / 10;
+			return pressure;
+		}
+
 		// Integer arithmetic with half-up rounding keeps price quotes consistent,
 		// even for very cheap goods. Multiply in 64 bits before narrowing.
 		constexpr std::int32_t Price(std::int32_t a_base, int a_rate, int a_markup)

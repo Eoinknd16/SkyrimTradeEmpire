@@ -2,34 +2,24 @@
 
 #include "State.h"
 
-// Buying from each other's shops in Skyrim Together (through STR Plugin Messaging API).
-// Does nothing in single-player or when STRPM isn't installed.
-//
-// Each owner broadcasts their shops (where they are, and a listing of their stock).
-// Everyone else keeps a copy in their save, puts a copy of the stall in their world,
-// and can browse it. Buying takes the gold straight away and sends the purchase to the
-// owner, whose game takes the item out of the real stock and puts the gold in the till.
-// Purchases made while the owner is offline wait in the buyer's save and are sent when
-// the owner is next online.
+// Trade Empire's own shop protocol, separate from STR's vanilla object sync.
+// Local owner references and read-only party mirrors are never interchangeable.
 namespace ECO::Coop
 {
-	// Call once data is loaded.
 	void Install();
-	// Call after a save loads or a new game starts.
+	void OnGameLoading();
 	void OnGameReady();
-	// Call from the simulation tick (game thread, about twice a second).
 	void Tick();
-
-	// Our own shop changed (stock, prices, position): tell the party soon.
-	void MarkDirty(std::uint64_t a_shopUid);
-	// Our own shop was packed up.
-	void ShopClosed(std::uint64_t a_shopUid);
-
-	// Opens a party member's shop to browse: taking an item out buys it.
-	void Browse(std::uint64_t a_uid);
-	// A stall we don't know by its reference (e.g. Skyrim Together copied the owner's): the
-	// party member's shop standing at the same spot, if any.
-	RemoteShop* RemoteNear(const RE::TESObjectREFR* a_counter);
-
-	std::string RemoteTitle(const RemoteShop& a_shop);
+	void MarkDirty(std::uint64_t uid);
+	void MarkMarketDirty();
+	int MarketPressure(Hold hold, Category category);
+	int MarketRate(Hold hold, Category category);
+	void ShopClosed(std::uint64_t uid);
+	bool CanBrowse(const RemoteShop& shop);
+	std::int32_t Available(const RemoteShop& shop, const Listing& listing);
+	void RequestPurchase(std::uint64_t uid, std::string key, std::int32_t count, std::int32_t quotedPrice);
+	std::vector<std::uint64_t> NearbyShops();
+	bool PositionOccupied(const RE::TESObjectREFR* context, const RE::NiPoint3& position);
+	std::string Status();
+	std::string RemoteTitle(const RemoteShop& shop);
 }

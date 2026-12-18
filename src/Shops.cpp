@@ -1,6 +1,7 @@
 #include "Shops.h"
 
 #include "Coop.h"
+#include "CoopRules.h"
 #include "Menus.h"
 #include "Notify.h"
 #include "Settings.h"
@@ -14,6 +15,7 @@ namespace ECO::Shops
 		constexpr RE::FormID kPlayerID = 0x14;
 		constexpr RE::FormID kGoldID = 0xF;
 		constexpr RE::FormID kStallBaseLocal = 0x801;
+		constexpr RE::FormID kRemoteStallBaseLocal = 0x804;
 		constexpr RE::FormID kFirstChestLocal = 0x810;
 
 		// The shop whose stock chest is open in the container menu right now, or 0.
@@ -208,24 +210,32 @@ namespace ECO::Shops
 					return RE::BSEventNotifyControl::kContinue;
 				}
 				auto* base = a_event->objectActivated->GetBaseObject();
-				if (!base || base != StallBase()) {
+				if (!base || (base != StallBase() && base != RemoteStallBase())) {
 					return RE::BSEventNotifyControl::kContinue;
 				}
-				SKSE::GetTaskInterface()->AddTask([refID = a_event->objectActivated->GetFormID()]() {
-					auto& state = State::Get();
-					if (auto* shop = state.ShopForCounter(refID)) {
-						Menus::OpenShop(shop->id);
+				// A runtime FormID is not a network identity. Only exact, locally
+				// registered references of the correct role can open shop menus.
+				SKSE::GetTaskInterface()->AddTask([handle = a_event->objectActivated->CreateRefHandle()]() {
+					auto ref = handle.get();
+					if (!ref || ref->IsDeleted()) {
 						return;
 					}
-					auto* remote = state.RemoteForCounter(refID);
-					if (!remote) {
-						remote = Coop::RemoteNear(RE::TESForm::LookupByID<RE::TESObjectREFR>(refID));
+					auto& state = State::Get();
+					const auto id = ref->GetFormID();
+					auto* owned = state.ShopForCounter(id);
+					auto* remote = state.RemoteForCounter(id);
+					const auto role = CoopRules::StallAccess(ref->GetBaseObject() == StallBase(),
+						ref->GetBaseObject() == RemoteStallBase(), owned != nullptr, remote != nullptr,
+						remote && Coop::CanBrowse(*remote));
+					if (role == CoopRules::Access::Owner && Counter(*owned) == ref.get()) {
+						Menus::OpenShop(owned->id);
+						return;
 					}
-					if (remote) {
+					if (role == CoopRules::Access::Buyer) {
 						Menus::OpenRemoteShop(remote->uid);
-					} else {
-						Notify("This market stall belongs to someone else");
+						return;
 					}
+					Notify("Unregistered market stall. Use F10 > Party shops to find the owner.");
 				});
 				return RE::BSEventNotifyControl::kContinue;
 			}
@@ -247,7 +257,7 @@ namespace ECO::Shops
 			events->AddEventSink<RE::TESContainerChangedEvent>(EventSink::Get());
 			events->AddEventSink<RE::TESActivateEvent>(EventSink::Get());
 		}
-		if (!StallBase() || !ChestInSlot(0)) {
+		if (!StallBase() || !RemoteStallBase() || !ChestInSlot(0)) {
 			SKSE::log::error("{} is missing or not enabled: stalls won't work", kPluginFile);
 		}
 		SKSE::log::info("Shops installed (menu key scan code {})", Settings::Get().menuKey);
@@ -279,6 +289,13 @@ namespace ECO::Shops
 		return form ? form->As<RE::TESBoundObject>() : nullptr;
 	}
 
+	RE::TESBoundObject* RemoteStallBase()
+	{
+		auto* handler = Data();
+		auto* form = handler ? handler->LookupForm(kRemoteStallBaseLocal, kPluginFile) : nullptr;
+		return form ? form->As<RE::TESBoundObject>() : nullptr;
+	}
+
 	RE::TESObjectREFR* StockChest(const Shop& a_shop)
 	{
 		return ChestInSlot(a_shop.stockSlot);
@@ -287,7 +304,11 @@ namespace ECO::Shops
 	RE::TESObjectREFR* Counter(const Shop& a_shop)
 	{
 		auto* ref = a_shop.counterRef ? RE::TESForm::LookupByID<RE::TESObjectREFR>(a_shop.counterRef) : nullptr;
-		return ref && !ref->IsDeleted() ? ref : nullptr;
+		if (!ref || ref->IsDeleted() || ref->GetBaseObject() != StallBase()) {
+			return nullptr;
+		}
+		const auto hold = MarketCityAt(ref);
+		return hold && *hold == a_shop.hold ? ref : nullptr;
 	}
 
 	bool IsTending(const Shop& a_shop)
@@ -427,7 +448,7 @@ namespace ECO::Shops
 		}
 		auto* player = RE::PlayerCharacter::GetSingleton();
 		auto* base = StallBase();
-		if (!player || !base) {
+		if (!player || !base || MarketCityAt(player) != a_hold || !player->GetParentCell() || player->GetParentCell()->IsInteriorCell()) {
 			Notify(std::format("Couldn't set up a stall: {} isn't loaded", kPluginFile));
 			return;
 		}
@@ -440,8 +461,17 @@ namespace ECO::Shops
 			Notify("You can't run any more shops");
 			return;
 		}
+		// The larger Whiterun stand needs more space than the old counter.
+		const float angle = player->GetAngleZ();
+		auto position = player->GetPosition();
+		position.x += std::sin(angle) * 280.0f;
+		position.y += std::cos(angle) * 280.0f;
+		if (Coop::PositionOccupied(player, position)) {
+			Notify("A party member already has a stall at that spot. Move a little further away.");
+			return;
+		}
 		if (!TakePlayerGold(kStallPermit)) {
-			Notify(std::format("A market stall permit costs {} gold", kStallPermit));
+			Notify(std::format("A market stall permit costs {} gold", GoldText(kStallPermit)));
 			return;
 		}
 
@@ -451,11 +481,6 @@ namespace ECO::Shops
 			Notify("Couldn't set up a stall here");
 			return;
 		}
-		// Put the stall a couple of steps in front of the player, facing them.
-		const float angle = player->GetAngleZ();
-		auto        position = player->GetPosition();
-		position.x += std::sin(angle) * 150.0f;
-		position.y += std::cos(angle) * 150.0f;
 		counter->SetPosition(position);
 		counter->SetAngle(RE::NiPoint3{ 0.0f, 0.0f, angle + std::numbers::pi_v<float> });
 
@@ -484,10 +509,45 @@ namespace ECO::Shops
 		SKSE::log::info("Stall {} set up in {} (counter {:08X}, slot {})", shop.id, CityName(a_hold), shop.counterRef, *slot);
 	}
 
+	void RestoreStall(std::uint32_t a_shopId)
+	{
+		auto* shop = State::Get().FindShop(a_shopId);
+		auto* player = RE::PlayerCharacter::GetSingleton();
+		auto* base = StallBase();
+		if (!shop || !player || !base || Counter(*shop) || MarketCityAt(player) != shop->hold ||
+			!player->GetParentCell() || player->GetParentCell()->IsInteriorCell()) {
+			Notify("To restore a missing stall, stand outdoors in its original city.");
+			return;
+		}
+		const float angle = player->GetAngleZ();
+		auto pos = player->GetPosition();
+		pos.x += std::sin(angle) * 280.0f;
+		pos.y += std::cos(angle) * 280.0f;
+		if (Coop::PositionOccupied(player, pos)) {
+			Notify("Move further away from the party stall before restoring yours.");
+			return;
+		}
+		auto counter = player->PlaceObjectAtMe(base, true);
+		if (!counter) {
+			Notify("Couldn't restore the stall here");
+			return;
+		}
+		counter->SetPosition(pos);
+		counter->SetAngle(RE::NiPoint3{ 0.0f, 0.0f, angle + std::numbers::pi_v<float> });
+		shop->counterRef = counter->GetFormID();
+		Coop::MarkDirty(shop->uid);
+		Notify("Restored your stall. Its stock, till and permit are unchanged.");
+	}
+
+	bool StockEditing(std::uint32_t id)
+	{
+		return id != 0 && g_openStockShop == id;
+	}
+
 	void OpenStock(std::uint32_t a_shopId)
 	{
 		auto* shop = State::Get().FindShop(a_shopId);
-		auto* chest = shop ? StockChest(*shop) : nullptr;
+		auto* chest = shop && IsTending(*shop) ? StockChest(*shop) : nullptr;
 		if (!chest) {
 			Notify("Couldn't find this shop's stock (is the plugin enabled?)");
 			return;
@@ -499,7 +559,7 @@ namespace ECO::Shops
 	void CollectTill(std::uint32_t a_shopId)
 	{
 		auto* shop = State::Get().FindShop(a_shopId);
-		if (!shop) {
+		if (!shop || !IsTending(*shop)) {
 			return;
 		}
 		auto amount = shop->till;
@@ -523,7 +583,8 @@ namespace ECO::Shops
 		auto& state = State::Get();
 		auto* shop = state.FindShop(a_shopId);
 		auto* player = RE::PlayerCharacter::GetSingleton();
-		if (!shop || !player) {
+		if (!shop || !player || !IsTending(*shop)) {
+			Notify("You must be at your own stall to pack it up.");
 			return;
 		}
 		// Stock back to the player.
