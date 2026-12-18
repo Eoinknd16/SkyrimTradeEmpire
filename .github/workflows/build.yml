@@ -21,7 +21,10 @@ jobs:
 
       - name: Generate TradeEmpire.esp
         shell: pwsh
-        run: python tools/make_esp.py out/TradeEmpire.esp
+        run: |
+          python tests/test_charter.py
+          if ($LASTEXITCODE -ne 0) { throw "Charter record test failed" }
+          python tools/make_esp.py out/TradeEmpire.esp
 
       - name: Get the Caprica Papyrus compiler
         shell: pwsh

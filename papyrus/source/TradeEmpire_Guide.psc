@@ -7,7 +7,7 @@ Event OnInit()
     RegisterForModEvent("TradeEmpireGuide", "OnGuide")
 EndEvent
 
-Event OnGuide(String eventName, String strArg, Float numArg, Form sender)
+Function OnGuide(String eventName, String strArg, Float numArg, Form sender)
     Int objective = numArg as Int
     ObjectReference nextTarget = sender as ObjectReference
     If objective == current && nextTarget == destination
@@ -30,6 +30,7 @@ Event OnGuide(String eventName, String strArg, Float numArg, Form sender)
         current = 100
         UnregisterForModEvent("TradeEmpireGuide")
         CompleteQuest()
+        Stop()
         Return
     EndIf
     If destination
@@ -41,4 +42,4 @@ Event OnGuide(String eventName, String strArg, Float numArg, Form sender)
     current = objective
     SetObjectiveCompleted(current, false)
     SetObjectiveDisplayed(current, true, true)
-EndEvent
+EndFunction

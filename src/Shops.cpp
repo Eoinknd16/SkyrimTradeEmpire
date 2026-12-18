@@ -22,6 +22,8 @@ namespace ECO::Shops
 		std::uint32_t g_openStockShop{ 0 };
 		// Who the player is talking to, caught when the dialogue menu opens.
 		std::string   g_speakerName;
+		constexpr std::array<RE::FormID, 5> kStewards{ 0x1A67D, 0x1B134, 0x19DEE, 0x198C2, 0x19904 };
+		RE::FormID g_speakerID{};
 
 		RE::TESDataHandler* Data() { return RE::TESDataHandler::GetSingleton(); }
 
@@ -170,14 +172,18 @@ namespace ECO::Shops
 				if (a_event && a_event->menuName == RE::DialogueMenu::MENU_NAME) {
 					if (a_event->opening) {
 						g_speakerName.clear();
+						g_speakerID = 0;
 						if (auto* topics = RE::MenuTopicManager::GetSingleton()) {
 							auto speaker = topics->speaker.get();
+							g_speakerID = speaker ? speaker->GetFormID() : 0;
 							const char* name = speaker ? speaker->GetDisplayFullName() : nullptr;
 							g_speakerName = name ? name : "";
 						}
 					} else if (!g_speakerName.empty()) {
-						SKSE::GetTaskInterface()->AddTask([name = std::exchange(g_speakerName, std::string{})]() {
-							const auto hold = HoldForLicenseSeller(name);
+						SKSE::GetTaskInterface()->AddTask([speakerID = g_speakerID, name = std::exchange(g_speakerName, std::string{})]() {
+							auto hold = HoldForLicenseSeller(name);
+							for (std::size_t i = 0; i < kStewards.size(); ++i)
+								if (speakerID == kStewards[i]) hold = static_cast<Hold>(i);
 							auto&      state = State::Get();
 							if (hold && !state.HasLicense(*hold) && ((state.licenseAsked >> static_cast<int>(*hold)) & 1)) {
 								Menus::OfferLicense(*hold, name);
@@ -513,10 +519,9 @@ namespace ECO::Shops
 		RE::TESObjectREFR* target = nullptr;
 		Shop* shop = nullptr;
 		if (step == 10 || step == 40 || step == 70) {
-			constexpr RE::FormID refs[]{ 0x1A67D, 0x1B134, 0x19DEE, 0x198C2, 0x19904 };
 			const auto city = GuideCity();
 			if (city >= 5) return;
-			auto* actor = RE::TESForm::LookupByID<RE::Actor>(refs[city]);
+			auto* actor = RE::TESForm::LookupByID<RE::Actor>(kStewards[city]);
 			if (actor && !actor->IsDead() && !actor->IsDisabled()) target = actor;
 			if (step == 10) s.licenseAsked |= static_cast<std::uint16_t>(1u << city);
 		} else if (step == 30) shop = s.StallOf();
