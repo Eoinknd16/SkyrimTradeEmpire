@@ -2,11 +2,19 @@
 
 An SKSE plugin that lets you run your own business in Skyrim, from a market stall up to a trading house. NPC customers buy your stock over game time, and you collect the gold.
 
-> **Status: 0.6.0 Merchant beta, experimental.** Built for a private group and not yet tested in-game. Back up your saves.
+> **Status: 0.7.0 Caravan beta, experimental.** Built for a private group and not yet tested in-game. Back up your saves.
 
 ## Quick start for the Merchant beta
 
-Install the entire inner TradeEmpire.zip on each PC, including the updated ESP. Back up the .ess and matching .skse before testing. This version reads older saves and writes schema 7. Restore both backups to roll back. Use matching builds in co-op.
+Install the entire inner TradeEmpire.zip on each PC, including the updated ESP. Back up the .ess and matching .skse before testing. This version reads older saves and writes schema 8. Restore both backups to roll back. Use matching builds in co-op.
+
+## Starter cart and trading house
+
+New stalls use Whiterun's WRMarketStand03 with a 140-unit placement radius. The larger rented and owned counters keep WRMarketStand01 and a 280-unit radius. Walk up to your old starter stall in its cell with menus closed to switch models automatically. Your stock, prices, sales, shop ID and till carry over. Party copies use separate read-only activators. The mesh comes from the game, so mesh replacers can affect its dimensions.
+
+At 5,000 XP, own a debt-free shop with at least one improvement and open **F10 > Caravans**. Choose from eight destinations, ranked by expected margin. The best wholesale cargo for each route depends on current prices. The contract locks the payout at dispatch. The player funds the cargo and freight separately from shop inventory. An optional 150 gold escort prevents a 10% chance of losing half the cargo.
+
+One simulated shipment can travel at a time. Delivery takes 48 business hours to a market city or 72 to a smaller capital. Check F10 for time remaining and lifetime margins. The full payment goes into the owned shop till. Only positive margin counts for tax and XP. Purchases reduce local supply and deliveries increase destination supply when regional prices are active. Routes run on the business clock and include time spent waiting. There are no physical wagon NPCs or new interiors.
 
 ## A Merchant's Charter
 
@@ -50,7 +58,7 @@ For a co-op test, rent one counter beside an existing business with enough room 
 - **Reputation.** It starts at 30 and rises by 1 for every 500 gold sold. It drops if prices are over 150% or the stall sits empty for 3 days.
 - **Weekly bill.** Every 7 days the stall pays its permit fee and tax from the till: 10% on the first 2,000 gold of sales, 15% on the next 3,000, and 20% above that. If the till can't cover it, the shop owes the rest.
 - **Till robberies.** A till holding over 1,000 gold has a 2% chance a day of losing a quarter of it. Collect your gold often, or turn robberies off in the MCM.
-- **Merchant rank.** You earn 1 XP for every 10 gold sold. The ranks are Peddler, Trader (250 XP), Merchant (1,500) and Master merchant (5,000). Trader opens the storefront path. Merchant opens shop ownership. Walk-in buildings and trading houses are still planned.
+- **Merchant rank.** You earn 1 XP for every 10 gold sold. The ranks are Peddler, Trader (250 XP), Merchant (1,500) and Master merchant (5,000). Trader opens the storefront path. Merchant opens shop ownership. Master merchant unlocks the caravan desk. Walk-in buildings are still planned.
 - **Sales ledger.** The latest sales, bills and robberies for each shop.
 - **Buying from party members (Skyrim Together).** Every player's stall appears in everyone else's world. Activate one and choose Browse: pick an item and quantity at the owner’s quoted price. Gold is reserved, and the owner confirms the sale before you receive the goods. Requests while the owner is offline wait until they reconnect.
 - **Party discount.** Under Prices, set how much less party members pay (0%, 10%, 25% or 50%). NPC customers always pay full price.

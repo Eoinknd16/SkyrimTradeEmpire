@@ -23,6 +23,8 @@ namespace ECO::Shops
 
 	RE::TESBoundObject* StallBase();
 	RE::TESBoundObject* RemoteStallBase();
+	RE::TESBoundObject* CounterBase(Tier tier, bool party);
+	void UpgradeStarterCart();
 	void RestoreStall(std::uint32_t a_shopId);
 	RE::TESObjectREFR* StockChest(const Shop& a_shop);
 	RE::TESObjectREFR* Counter(const Shop& a_shop);

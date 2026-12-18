@@ -3,6 +3,7 @@
 #include "Catalog.h"
 #include "Trader.h"
 #include "Merchant.h"
+#include "Caravan.h"
 
 // Everything the mod keeps in the save (SKSE co-save). Game thread only.
 namespace ECO
@@ -110,6 +111,7 @@ namespace ECO
 
 	struct State
 	{
+		Caravan::Trip trip;
 		std::uint32_t extraDays{};
 		bool bypassStorefront{};
 		bool bypassDeed{};

@@ -1,3 +1,4 @@
+#include "Caravan.h"
 #include "Market.h"
 #include "Trader.h"
 #include "Merchant.h"
@@ -23,6 +24,39 @@ namespace
 int main()
 {
 	using namespace ECO;
+	Check(Merchant::Radius(true)*2 == Merchant::Radius(false), "single-width starter placement");
+	Check(Caravan::Eligible(5000,true,0) && !Caravan::Eligible(4999,true,0) &&
+		!Caravan::Eligible(5000,false,0) && !Caravan::Eligible(5000,true,1), "caravan requirements");
+	for (unsigned h=0; h<5; ++h) {
+		for (unsigned d=0; d<kHoldCount; ++d) {
+			auto home = static_cast<Hold>(h);
+			auto dest = static_cast<Hold>(d);
+			auto quote = Caravan::Best(home, dest, Market::Specialty);
+			if (home == dest) {
+				Check(quote.hours == 0, "no local caravan");
+				continue;
+			}
+			Check(quote.hours == (d>=5 ? 72u : 48u), "journey time");
+			Check(quote.destination == dest && quote.Margin() > 0, "profitable default route");
+			for (bool guarded : {false,true}) {
+				Caravan::Trip trip;
+				Check(trip.Depart(quote, guarded, 50), "dispatch");
+				Check(!trip.Depart(quote, guarded, 50), "one active trip");
+				Check(trip.Arrive(trip.due-1,false)==0, "no early payment");
+				auto restored = trip;
+				const int gold = restored.Arrive(trip.due+24,true);
+				Check(gold==(guarded ? quote.payout : quote.payout/2), "ambush");
+				Check(restored.profit==gold-quote.cost-(guarded ? 150 : 0), "margin and guards");
+				Check(restored.Arrive(trip.due+48,false)==0 && restored.completed==1, "no double settlement");
+				Check(restored.Depart(quote,false,200) && restored.Arrive(300,false)==quote.payout &&
+					restored.completed==2 && restored.Valid(), "repeat contract");
+			}
+		}
+	}
+	Caravan::Trip bad;
+	bad.destination=Hold::kCount;
+	Check(!bad.Valid(), "invalid route rejected");
+
 	Check(Merchant::Eligible(1500,5000,40,0,false), "deed milestones");
 	Check(!Merchant::Eligible(1499,5000,40,0,false), "rank gate");
 	Check(!Merchant::Eligible(1500,4999,40,0,false), "sales gate");

@@ -19,7 +19,7 @@ namespace ECO::Coop
 	std::int32_t Available(const RemoteShop& shop, const Listing& listing);
 	void RequestPurchase(std::uint64_t uid, std::string key, std::int32_t count, std::int32_t quotedPrice);
 	std::vector<std::uint64_t> NearbyShops();
-	bool PositionOccupied(const RE::TESObjectREFR* context, const RE::NiPoint3& position);
+	bool PositionOccupied(const RE::TESObjectREFR* context, const RE::NiPoint3& position, float radius);
 	std::string Status();
 	std::string RemoteTitle(const RemoteShop& shop);
 }
