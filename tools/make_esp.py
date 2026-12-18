@@ -165,8 +165,44 @@ def command_globals():
     ])
 
 
+GUIDE = [
+    (10, "Speak to the steward about a trade license (1,000 gold)", True),
+    (20, "Open a market stall outdoors through F10 > My stall (300 gold)", False),
+    (30, "Run the stall for 7 days, sell 2,500 gold and reach 250 XP and Speech 30", True),
+    (40, "Speak to the steward about a storefront lease", True),
+    (50, "Choose an outdoor site and rent a storefront through F10 (2,000 gold)", False),
+    (60, "Reach 1,500 XP, 5,000 storefront sales and 40 reputation. Clear debts", True),
+    (70, "Speak to the steward about buying your shop", True),
+    (80, "Buy the deed at your rented counter (10,000 gold)", True),
+    (90, "Install an improvement at your shop", True),
+]
+
+
+def merchant_quest():
+    vmad = struct.pack("<hhh", 5, 2, 1) + script_entry("TradeEmpire_Guide")
+    vmad += struct.pack("<bH", 2, 0) + lenstring("") + struct.pack("<H", 0)
+    payload = subrecord("EDID", zstring("TE_MerchantCharter"))
+    payload += subrecord("VMAD", vmad)
+    payload += subrecord("FULL", zstring("A Merchant's Charter"))
+    # Side quest started explicitly from the DLL, including on upgraded saves.
+    payload += subrecord("DNAM", struct.pack("<HBB4sI", 0x100, 30, 0, bytes(4), 8))
+    payload += subrecord("NEXT", b"")
+    for step, text, marker in GUIDE:
+        payload += subrecord("QOBJ", struct.pack("<H", step))
+        payload += subrecord("FNAM", bytes(4))
+        payload += subrecord("NNAM", zstring(text))
+        if marker:
+            payload += subrecord("QSTA", struct.pack("<iB3x", 0, 0))
+    payload += subrecord("ANAM", struct.pack("<I", 1))
+    payload += subrecord("ALST", bytes(4))
+    payload += subrecord("ALID", zstring("GuideTarget"))
+    payload += subrecord("FNAM", struct.pack("<I", 0x202))  # optional, allow reserved
+    payload += subrecord("ALED", b"")
+    return record("QUST", (SELF_INDEX << 24) | 0x825, payload)
+
+
 def header(num_records):
-    next_id = MIRROR_CHEST_REF + 1 + len(COMMANDS)
+    next_id = 0x826
     payload = subrecord("HEDR", struct.pack("<fII", 1.71, num_records, next_id))
     payload += subrecord("CNAM", zstring("Eoinknd16"))
     payload += subrecord("SNAM", zstring("Player shops and a living economy"))
@@ -180,12 +216,12 @@ def build():
     # Top-level groups in the game's usual order: ACTI, CONT, QUST, CELL.
     activators = group("ACTI", [stall_base(), stall_base(remote=True)])
     containers = group("CONT", [chest_base()])
-    quests = group("QUST", [quest()])
+    quests = group("QUST", [quest(), merchant_quest()])
     cells = storage_cell_tree()
     # Records (ACTI, CONT, QUST, CELL, stock chests, browse chest) + groups (4 top-level + block, sub-block,
     # cell children, persistent children).
     num_records = 5 + STOCK_SLOTS + 1 + 4 + 4
-    return header(num_records + len(COMMANDS) + 1) + command_globals() + activators + containers + quests + cells
+    return header(num_records + len(COMMANDS) + 2) + command_globals() + activators + containers + quests + cells
 
 
 if __name__ == "__main__":

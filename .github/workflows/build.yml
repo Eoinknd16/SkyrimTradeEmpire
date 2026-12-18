@@ -47,7 +47,7 @@ jobs:
             --import "$root/papyrus/stubs" --import "$root/papyrus/source" `
             --flags "$root/papyrus/TESV_Papyrus_Flags.flg" `
             --output "$root/out/Scripts" `
-            TradeEmpire_MCM.psc
+            TradeEmpire_MCM.psc TradeEmpire_Guide.psc
           $code = $LASTEXITCODE
           Pop-Location
           if ($code -ne 0) { throw "Papyrus compile failed" }

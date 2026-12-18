@@ -8,7 +8,7 @@ namespace ECO::Serialization
 	{
 		constexpr std::uint32_t kUniqueID = 'ECON';
 		constexpr std::uint32_t kRecordState = 'ESTA';
-		constexpr std::uint32_t kStateVersion = 6;  // 2: shop uid + party discount, party shops, purchases; 3: trade licenses; 4: regional supply; 5: authenticated shops and receipts
+		constexpr std::uint32_t kStateVersion = 7;  // 2: shop uid + party discount, party shops, purchases; 3: trade licenses; 4: regional supply; 5: authenticated shops and receipts
 
 		template <class T>
 		bool Write(SKSE::SerializationInterface* a_intfc, const T& a_value)
@@ -153,6 +153,15 @@ namespace ECO::Serialization
 			Write(a_intfc,state.extraDays);
 			Write(a_intfc,static_cast<std::uint8_t>(state.bypassStorefront));
 			for (auto& shop : state.shops) Write(a_intfc,static_cast<std::uint8_t>(shop.type));
+			// v7 appends property records in the same order as the shop vector.
+			Write(a_intfc, static_cast<std::uint8_t>(state.bypassDeed));
+			Write(a_intfc, state.guideCity);
+			Write(a_intfc, state.advice);
+			for (const auto& shop : state.shops) {
+				Write(a_intfc, shop.property.flags);
+				Write(a_intfc, shop.property.lastSales);
+				Write(a_intfc, shop.property.lastCharges);
+			}
 			SKSE::log::info("Saved {} shop(s), {} party shop(s), {} pending purchase(s)", state.shops.size(), state.remoteShops.size(), state.pending.size());
 		}
 
@@ -324,6 +333,18 @@ namespace ECO::Serialization
 					std::uint8_t type{};
 					if (!Read(a_intfc,type) || type>=Trader::names.size()) return false;
 					shop.type=static_cast<Trader::Type>(type);
+				}
+			}
+			if (a_version >= 7) {
+				std::uint8_t bypass{};
+				if (!Read(a_intfc, bypass) || bypass > 1) return false;
+				state.bypassDeed = bypass != 0;
+				if (!Read(a_intfc, state.guideCity) || (state.guideCity >= 5 && state.guideCity != 255) ||
+					!Read(a_intfc, state.advice) || state.advice > 3) return false;
+				for (auto& shop : state.shops) {
+					auto& p = shop.property;
+					if (!Read(a_intfc, p.flags) || !Read(a_intfc, p.lastSales) ||
+						!Read(a_intfc, p.lastCharges) || !p.Valid()) return false;
 				}
 			}
 			return true;
