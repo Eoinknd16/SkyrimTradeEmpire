@@ -41,38 +41,6 @@ namespace ECO
 			12.0f,  // Goods
 		};
 
-		// Hold specialties from the design doc: what's produced locally sells less (fewer
-		// buyers), what's scarce sells more. Applied to the customer pool.
-		float Specialty(Hold a_hold, Category a_category)
-		{
-			using C = Category;
-			const auto is = [a_category](std::initializer_list<C> a_list) {
-				return std::ranges::find(a_list, a_category) != a_list.end();
-			};
-			switch (a_hold) {
-			case Hold::Whiterun:
-				return is({ C::Weapons, C::Armour }) ? 1.2f : is({ C::Food }) ? 0.8f : 1.0f;
-			case Hold::Eastmarch:
-				return is({ C::Weapons, C::Armour, C::Food }) ? 1.2f : is({ C::Hides, C::OreIngots }) ? 0.8f : 1.0f;
-			case Hold::Rift:
-				return is({ C::OreIngots }) ? 1.2f : is({ C::Ingredients }) ? 0.8f : 1.0f;
-			case Hold::Haafingar:
-				return is({ C::Clothing, C::Jewellery }) ? 1.2f : 1.0f;
-			case Hold::Reach:
-				return is({ C::Food }) ? 1.2f : is({ C::Jewellery }) ? 0.8f : 1.0f;
-			case Hold::Falkreath:
-				return is({ C::Potions }) ? 1.2f : is({ C::Hides, C::Arrows }) ? 0.8f : 1.0f;
-			case Hold::Pale:
-				return is({ C::Food, C::Clothing }) ? 1.2f : is({ C::OreIngots }) ? 0.8f : 1.0f;
-			case Hold::Hjaalmarch:
-				return is({ C::Weapons, C::Potions }) ? 1.2f : is({ C::Ingredients }) ? 0.8f : 1.0f;
-			case Hold::Winterhold:
-				return is({ C::Food }) ? 1.2f : is({ C::Magic }) ? 1.35f : 1.0f;
-			default:
-				return 1.0f;
-			}
-		}
-
 		// Smaller capitals have fewer customers.
 		float CitySize(Hold a_hold)
 		{
@@ -178,7 +146,7 @@ namespace ECO
 		if (i >= kCategoryCount) {
 			return 0.0f;
 		}
-		return kBasePool[i] * Specialty(a_hold, a_category) * CitySize(a_hold);
+		return kBasePool[i] * (static_cast<float>(Market::Specialty(a_hold, a_category)) / Market::kNormal) * CitySize(a_hold);
 	}
 
 	const LicenseSeller& LicenseSellerFor(Hold a_hold)

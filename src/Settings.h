@@ -10,6 +10,7 @@ namespace ECO
 		bool saleNotifications{ true };   // "Sold Iron Dagger for 12 gold" while you tend your shop
 
 		// [Economy]
+		bool regionalPrices{ true };     // hold specialties and dynamic player-shop prices
 		int  incomePercent{ 100 };        // scales every shop's NPC sales (50-200)
 		bool robberies{ true };           // till robberies when a till holds a lot of gold
 		bool audits{ true };              // tax audits (used once the back room exists)

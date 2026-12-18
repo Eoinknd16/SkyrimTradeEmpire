@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.25)
 
 project(
 	TradeEmpire
-	VERSION 0.1.0
+	VERSION 0.4.0
 	LANGUAGES CXX
 )
 
@@ -11,6 +11,23 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 if("${PROJECT_SOURCE_DIR}" STREQUAL "${PROJECT_BINARY_DIR}")
 	message(FATAL_ERROR "In-source builds are not allowed; use a build directory.")
+endif()
+
+# The pure market tests can be built on any platform, without Skyrim or SKSE.
+# Normal builds (including the existing Windows CI job) also run these tests.
+option(TRADE_EMPIRE_TESTS_ONLY "Build and test the standalone market model only" OFF)
+add_executable(TradeEmpireMarketTests tests/market_tests.cpp)
+target_include_directories(TradeEmpireMarketTests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+target_compile_definitions(TradeEmpireMarketTests PRIVATE NOMINMAX)
+add_custom_target(check_market ALL
+	COMMAND "$<TARGET_FILE:TradeEmpireMarketTests>"
+	DEPENDS TradeEmpireMarketTests
+	VERBATIM
+)
+enable_testing()
+add_test(NAME MarketModel COMMAND TradeEmpireMarketTests)
+if(TRADE_EMPIRE_TESTS_ONLY)
+	return()
 endif()
 
 # Anniversary-layout Skyrim only (1.6.629+, including 1.7.104), same as TogetherSync.

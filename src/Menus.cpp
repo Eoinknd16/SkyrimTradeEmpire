@@ -54,6 +54,60 @@ namespace ECO::Menus
 			return std::format("Merchant rank {}, {} ({} XP)", rank.level, rank.title, GoldText(state.xp));
 		}
 
+		void ShowMarketHolds(bool a_secondPage = false);
+
+		void ShowMarketReport(Hold a_hold, bool a_secondPage = false)
+		{
+			const auto& market = State::Get().market;
+			const bool enabled = Settings::Get().regionalPrices;
+			std::string body = std::format("{} market report\n\n", CityName(a_hold));
+			body += enabled ? "Current shop selling rates (100% = base value).\n" :
+			                  "Regional pricing is disabled; all rates are 100%.\n";
+			const std::size_t first = a_secondPage ? 7 : 0;
+			const std::size_t last = std::min(first + 7, kCategoryCount);
+			for (auto i = first; i < last; ++i) {
+				const auto category = static_cast<Category>(i);
+				const auto rate = enabled ? market.Rate(a_hold, category) : Market::kNormal;
+				const auto pressure = enabled ? market.Pressure(a_hold, category) : 0;
+				body += std::format("\n{}: {}%", CategoryName(category), (rate + 50) / 100);
+				if (pressure >= 100) {
+					body += std::format(" (surplus {}%)", (pressure + 50) / 100);
+				} else if (pressure <= -100) {
+					body += std::format(" (shortage {}%)", (-pressure + 50) / 100);
+				}
+			}
+			body += "\n\nBefore your markup and party discount. Vanilla merchant prices are not changed yet.";
+			Show(body, { a_secondPage ? "Previous goods" : "More goods", "Other holds", "Close" },
+				[a_hold, a_secondPage](std::uint8_t a_button) {
+					if (a_button == 0) {
+						ShowMarketReport(a_hold, !a_secondPage);
+					} else if (a_button == 1) {
+						ShowMarketHolds();
+					}
+				});
+		}
+
+		void ShowMarketHolds(bool a_secondPage)
+		{
+			const std::size_t first = a_secondPage ? 5 : 0;
+			const std::size_t last = a_secondPage ? kHoldCount : 5;
+			std::vector<std::string> buttons;
+			for (auto i = first; i < last; ++i) {
+				buttons.emplace_back(CityName(static_cast<Hold>(i)));
+			}
+			buttons.emplace_back(a_secondPage ? "Other cities" : "More cities");
+			buttons.emplace_back("Close");
+			Show("Market report\n\nChoose a hold to see current player-shop prices. Sales create local surpluses that fade over time.", buttons,
+				[first, last, a_secondPage](std::uint8_t a_button) {
+					const auto index = first + a_button;
+					if (index < last) {
+						ShowMarketReport(static_cast<Hold>(index));
+					} else if (index == last) {
+						ShowMarketHolds(!a_secondPage);
+					}
+				});
+		}
+
 		std::string ShopSummary(const Shop& a_shop)
 		{
 			const auto stock = Shops::StockCount(Shops::ReadStock(a_shop));
@@ -64,7 +118,8 @@ namespace ECO::Menus
 			}
 			text += std::format("\nIn stock: {} item{}", stock, stock == 1 ? "" : "s");
 			text += std::format("\nSold this week: {} gold", GoldText(a_shop.weekSales));
-			text += std::format("\nReputation: {}   Prices: {}% of value", static_cast<int>(a_shop.reputation), a_shop.markupPercent);
+			text += std::format("\nReputation: {}   Prices: {}% of {}", static_cast<int>(a_shop.reputation), a_shop.markupPercent,
+				Settings::Get().regionalPrices ? "local rate" : "base value");
 			if (a_shop.partyDiscount > 0) {
 				text += std::format("\nParty discount: {}%", a_shop.partyDiscount);
 			}
@@ -151,14 +206,14 @@ namespace ECO::Menus
 			buttons.push_back(std::format("Party discount ({}%)", shop->partyDiscount));
 			buttons.emplace_back("Back");
 			const std::string body =
-				"Set your prices as a percentage of what items are worth.\n\n"
+				"Set your markup as a percentage of the current regional rate (base value when regional pricing is off).\n\n"
 				"Cheaper prices bring more customers. Above 150%, your reputation slowly drops.";
 			Show(body, buttons, [a_shopId](std::uint8_t a_button) {
 				if (a_button < kOptions.size()) {
 					if (auto* s = State::Get().FindShop(a_shopId)) {
 						s->markupPercent = kOptions[a_button];
 						Coop::MarkDirty(s->uid);
-						Notify(std::format("Prices set to {}% of value", s->markupPercent));
+						Notify(std::format("Markup set to {}%", s->markupPercent));
 					}
 				} else if (a_button == kOptions.size()) {
 					ShowDiscount(a_shopId);
@@ -189,9 +244,11 @@ namespace ECO::Menus
 			const auto  id = a_shop.id;
 			std::string body = ShopSummary(a_shop);
 			body += "\n\nGo to the stall to stock it, change prices or collect the till.";
-			Show(body, { "Sales ledger", "Close" }, [id](std::uint8_t a_button) {
+			Show(body, { "Sales ledger", "Market report", "Close" }, [id](std::uint8_t a_button) {
 				if (a_button == 0) {
 					ShowLedger(id, false);
+				} else if (a_button == 1) {
+					ShowMarketHolds();
 				}
 			});
 		}
@@ -204,9 +261,11 @@ namespace ECO::Menus
 				const std::string body = std::format(
 					"To trade in {} you need a trade license. It costs {} gold and lets you run shops anywhere in the hold.",
 					HoldName(a_hold), GoldText(Shops::kLicenseCost));
-				Show(body, { std::format("Buy license ({} gold)", GoldText(Shops::kLicenseCost)), "Cancel" }, [a_hold](std::uint8_t a_button) {
+				Show(body, { std::format("Buy license ({} gold)", GoldText(Shops::kLicenseCost)), "Market report", "Cancel" }, [a_hold](std::uint8_t a_button) {
 					if (a_button == 0) {
 						Shops::BuyLicense(a_hold);
+					} else if (a_button == 1) {
+						ShowMarketHolds();
 					}
 				});
 				return;
@@ -219,7 +278,11 @@ namespace ECO::Menus
 				"If the steward is gone, you can buy licenses from this menu instead: "
 				"turn on \"Buy licenses from the merchant menu\" in Mod Configuration.",
 				CityName(a_hold), seller.names[0], seller.place, GoldText(Shops::kLicenseCost));
-			Show(body, { "Close" }, [](std::uint8_t) {});
+			Show(body, { "Market report", "Close" }, [](std::uint8_t a_button) {
+				if (a_button == 0) {
+					ShowMarketHolds();
+				}
+			});
 		}
 
 		void OfferStall(Hold a_hold)
@@ -235,9 +298,11 @@ namespace ECO::Menus
 				"It's placed in front of you.\n\n"
 				"{}",
 				CityName(a_hold), Shops::kStallPermit, Shops::kStallWeeklyFee, Shops::kStallValueCap, RankLine());
-			Show(body, { std::format("Set up stall ({} gold)", Shops::kStallPermit), "Cancel" }, [a_hold](std::uint8_t a_button) {
+			Show(body, { std::format("Set up stall ({} gold)", Shops::kStallPermit), "Market report", "Cancel" }, [a_hold](std::uint8_t a_button) {
 				if (a_button == 0) {
 					Shops::SetUpStall(a_hold);
+				} else if (a_button == 1) {
+					ShowMarketHolds();
 				}
 			});
 		}
@@ -253,7 +318,7 @@ namespace ECO::Menus
 			ShowRemote(*shop);
 			return;
 		}
-		Show(ShopSummary(*shop), { "Stock", "Collect till", "Prices", "Sales ledger", "Pack up stall", "Close" },
+		Show(ShopSummary(*shop), { "Stock", "Collect till", "Prices", "Sales ledger", "Pack up stall", "Market report", "Close" },
 			[a_shopId](std::uint8_t a_button) {
 				switch (a_button) {
 				case 0:
@@ -270,6 +335,9 @@ namespace ECO::Menus
 					break;
 				case 4:
 					ConfirmPackUp(a_shopId);
+					break;
+				case 5:
+					ShowMarketHolds();
 					break;
 				default:
 					break;
@@ -301,11 +369,11 @@ namespace ECO::Menus
 		}
 		std::string body = Coop::RemoteTitle(*shop) + "\n\n";
 		body += std::format("In stock: {} item{}\n", items, items == 1 ? "" : "s");
-		body += std::format("Prices: {}% of value", shop->markupPercent);
+		body += std::format("Owner markup: {}%", shop->markupPercent);
 		if (shop->partyDiscount > 0) {
 			body += std::format(", less a {}% party discount", shop->partyDiscount);
 		}
-		body += "\n\nTaking an item out of the shop buys it. The price is charged then and shown in a message. "
+		body += "\n\nThe owner's listed rates are used when you browse. Taking an item out buys it, and the actual price is shown in a message. "
 		        "The gold goes to the owner, even if they're offline.";
 		Show(body, { "Browse", "Close" }, [a_uid](std::uint8_t a_button) {
 			if (a_button == 0) {
@@ -336,6 +404,10 @@ namespace ECO::Menus
 			"Go to Whiterun, Riften, Windhelm, Solitude or Markarth and press this key "
 			"outdoors in the city to set up a market stall.\n\n{}",
 			RankLine());
-		Show(body, { "Close" }, [](std::uint8_t) {});
+		Show(body, { "Market report", "Close" }, [](std::uint8_t a_button) {
+			if (a_button == 0) {
+				ShowMarketHolds();
+			}
+		});
 	}
 }

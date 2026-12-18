@@ -104,6 +104,7 @@ namespace ECO
 		std::uint32_t           nextShopId{ 1 };
 		std::uint16_t           licenses{ 0 };        // bit per hold: trade license bought
 		std::uint16_t           licenseAsked{ 0 };    // bit per hold: told where to buy one (offer it after talking to them)
+		Market::State           market;           // regional supply, independent of loaded cells
 		std::vector<Shop>       shops;
 		std::deque<LedgerLine>  ledger;           // newest last
 		std::vector<RemoteShop> remoteShops;
@@ -134,13 +135,13 @@ namespace ECO
 	inline constexpr std::size_t kLedgerMax = 60;
 
 	// Price a shop charges for one of an item worth a_value.
-	std::int32_t ShopPrice(const Shop& a_shop, std::int32_t a_value);
+	std::int32_t ShopPrice(const Shop& a_shop, Category a_category, std::int32_t a_value);
 
 	// "Whiterun market stall"
 	std::string ShopTitle(const Shop& a_shop);
 
 	// Price for a party member: the shop price with the party discount taken off.
-	std::int32_t PartyPrice(const Shop& a_shop, std::int32_t a_value);
+	std::int32_t PartyPrice(const Shop& a_shop, Category a_category, std::int32_t a_value);
 
 	// A new random 64-bit id (never 0).
 	std::uint64_t NewUid();

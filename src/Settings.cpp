@@ -98,6 +98,7 @@ namespace ECO
 			Read(p, L"General", L"iMenuHotkey", fresh.menuKey);
 			Read(p, L"General", L"bShowNotifications", fresh.showNotifications);
 			Read(p, L"General", L"bSaleNotifications", fresh.saleNotifications);
+			Read(p, L"Economy", L"bRegionalPrices", fresh.regionalPrices);
 			Read(p, L"Economy", L"iIncomePercent", fresh.incomePercent);
 			Read(p, L"Economy", L"bRobberies", fresh.robberies);
 			Read(p, L"Economy", L"bAudits", fresh.audits);
@@ -106,8 +107,8 @@ namespace ECO
 		fresh.incomePercent = std::clamp(fresh.incomePercent, 50, 200);
 		*this = fresh;
 		g_fileTimes = CurrentFileTimes();
-		SKSE::log::info("Settings: menuKey={} notify={} saleNotify={} income={}% robberies={} audits={} licenseFromMenu={}",
-			menuKey, showNotifications, saleNotifications, incomePercent, robberies, audits, licenseFromMenu);
+		SKSE::log::info("Settings: menuKey={} notify={} saleNotify={} income={}% regionalPrices={} robberies={} audits={} licenseFromMenu={}",
+			menuKey, showNotifications, saleNotifications, incomePercent, regionalPrices, robberies, audits, licenseFromMenu);
 	}
 
 	bool Settings::ReloadIfChanged()

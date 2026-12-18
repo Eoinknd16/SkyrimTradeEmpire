@@ -66,6 +66,15 @@
           "type": "header"
         },
         {
+          "id": "bRegionalPrices:Economy",
+          "text": "Regional shop prices",
+          "help": "Player-shop prices reflect local specialties and supply. Turn off to restore base item values before markup. Vanilla barter prices are unchanged in this version.",
+          "type": "toggle",
+          "valueOptions": {
+            "sourceType": "ModSettingBool"
+          }
+        },
+        {
           "id": "iIncomePercent:Economy",
           "text": "Shop income",
           "help": "Scales how much NPC customers buy from every shop. 100% is the intended balance.",

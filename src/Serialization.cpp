@@ -8,7 +8,7 @@ namespace ECO::Serialization
 	{
 		constexpr std::uint32_t kUniqueID = 'ECON';
 		constexpr std::uint32_t kRecordState = 'ESTA';
-		constexpr std::uint32_t kStateVersion = 3;  // 2: shop uid + party discount, party shops, purchases; 3: trade licenses
+		constexpr std::uint32_t kStateVersion = 4;  // 2: shop uid + party discount, party shops, purchases; 3: trade licenses; 4: regional supply
 
 		template <class T>
 		bool Write(SKSE::SerializationInterface* a_intfc, const T& a_value)
@@ -126,6 +126,11 @@ namespace ECO::Serialization
 			}
 			Write(a_intfc, state.licenses);
 			Write(a_intfc, state.licenseAsked);
+			for (const auto& hold : state.market.pressure) {
+				for (const auto supply : hold) {
+					Write(a_intfc, supply);
+				}
+			}
 			SKSE::log::info("Saved {} shop(s), {} party shop(s), {} pending purchase(s)", state.shops.size(), state.remoteShops.size(), state.pending.size());
 		}
 
@@ -252,6 +257,17 @@ namespace ECO::Serialization
 			}
 			if (a_version >= 3 && (!Read(a_intfc, state.licenses) || !Read(a_intfc, state.licenseAsked))) {
 				return false;
+			}
+			// Versions 1-3 start with normal supply; their existing records are unchanged.
+			if (a_version >= 4) {
+				for (auto& hold : state.market.pressure) {
+					for (auto& supply : hold) {
+						if (!Read(a_intfc, supply)) {
+							return false;
+						}
+						supply = std::clamp<std::int32_t>(supply, -Market::kMaxPressure, Market::kMaxPressure);
+					}
+				}
 			}
 			return true;
 		}

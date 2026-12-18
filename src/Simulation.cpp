@@ -146,7 +146,7 @@ namespace ECO::Simulation
 					std::int32_t quantity = it->value <= 5 ? 1 + static_cast<std::int32_t>(q * 5) :
 					                        it->value <= 20 ? 1 + static_cast<std::int32_t>(q * 2) : 1;
 					quantity = std::clamp(quantity, 1, it->count);
-					const auto price = ShopPrice(a_shop, it->value) * quantity;
+					const auto price = ShopPrice(a_shop, static_cast<Category>(c), it->value) * quantity;
 
 					Shops::RemoveFromStock(a_shop, it->object, quantity);
 					it->count -= quantity;
@@ -158,6 +158,7 @@ namespace ECO::Simulation
 					a_shop.customersToday += 1;
 					const auto what = quantity > 1 ? std::format("{} x{}", name, quantity) : name;
 					RecordSale(a_shop, price, a_hour, std::format("Sold {}", what));
+					RecordMarketSale(a_shop, static_cast<Category>(c), quantity);
 					Coop::MarkDirty(a_shop.uid);
 					if (a_tending && Settings::Get().saleNotifications) {
 						Notify(std::format("Sold {} for {} gold", what, GoldText(price)));
@@ -226,6 +227,12 @@ namespace ECO::Simulation
 			auto&      state = State::Get();
 			const auto hourOfDay = a_hour % 24;
 			const auto day = a_hour / 24;
+			// Global per-save market tick, not once per shop (including days with no shops).
+			if (hourOfDay == 0 && state.market.Decay()) {
+				for (const auto& shop : state.shops) {
+					Coop::MarkDirty(shop.uid);
+				}
+			}
 			for (auto& shop : state.shops) {
 				if (hourOfDay == 0) {
 					NewDay(shop, day);
@@ -266,6 +273,21 @@ namespace ECO::Simulation
 		State::Get().AddLedger(a_hour, a_shop.id, a_gold, std::move(a_ledgerText));
 	}
 
+	void RecordMarketSale(const Shop& a_shop, Category a_category, std::int32_t a_count)
+	{
+		auto& state = State::Get();
+		if (a_count <= 0 || !Settings::Get().regionalPrices ||
+			!state.market.Trade(a_shop.hold, a_category, a_count)) {
+			return;
+		}
+		// All listings in this hold now use the changed market price.
+		for (const auto& shop : state.shops) {
+			if (shop.hold == a_shop.hold) {
+				Coop::MarkDirty(shop.uid);
+			}
+		}
+	}
+
 	std::uint32_t CurrentHour()
 	{
 		auto* calendar = RE::Calendar::GetSingleton();
@@ -281,7 +303,11 @@ namespace ECO::Simulation
 		static auto lastSettingsCheck = std::chrono::steady_clock::now();
 		if (const auto now = std::chrono::steady_clock::now(); now - lastSettingsCheck > std::chrono::seconds(2)) {
 			lastSettingsCheck = now;
-			Settings::Get().ReloadIfChanged();
+			if (Settings::Get().ReloadIfChanged()) {
+				for (const auto& shop : State::Get().shops) {
+					Coop::MarkDirty(shop.uid);
+				}
+			}
 		}
 
 		auto* ui = RE::UI::GetSingleton();
