@@ -618,7 +618,7 @@ namespace ECO::Shops
 			pick.rayInput.from = RE::hkVector4(point.x*scale,point.y*scale,(point.z+top)*scale,0);
 			pick.rayInput.to = RE::hkVector4(point.x*scale,point.y*scale,(point.z-96)*scale,0);
 			pick.ray = pick.rayInput.to - pick.rayInput.from;
-			pick.rayInput.filterInfo = static_cast<std::uint32_t>(RE::COL_LAYER::kLOS);
+			pick.rayInput.filterInfo.SetCollisionLayer(RE::COL_LAYER::kLOS);
 			world->PickObject(pick);
 			if (!pick.rayOutput.HasHit()) return {};
 			const auto layer = pick.rayOutput.rootCollidable->GetCollisionLayer();
