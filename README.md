@@ -2,11 +2,63 @@
 
 An SKSE plugin that lets you run your own business in Skyrim, from a market stall up to a trading house. NPC customers buy your stock over game time, and you collect the gold.
 
-> **Status: 0.5.0 Trader beta, experimental.** Built for a private group and not yet tested in-game. Back up your saves.
+> **Status: 0.9.0 Market Sites beta, experimental.** Built for a private group and not yet tested in-game. Back up your saves.
 
-## Quick start for the Trader beta
+## Quick start for the Market Sites beta
 
-Install the entire inner TradeEmpire.zip on each PC, including the updated ESP. Back up the .ess and matching .skse before testing. This version reads older saves and writes schema 6. Restore both backups to roll back. Use matching builds in co-op.
+Install the entire inner TradeEmpire.zip on each PC, including the updated ESP. Back up the .ess and matching .skse before testing. This version reads older saves and writes schema 9. Restore both backups to roll back. Use matching builds in co-op.
+
+## Merchants’ Guild
+
+Open **F10 > Guild** to see your combined tills and debts. Choose any counter, including a starter stall, to take a sales contract. An asterisk marks an active job. Each counter can work independently. Choose one of three goals for the next 72 business hours.
+
+| Goal | Starter stall | Storefront | Owned shop |
+| --- | --- | --- | --- |
+| Specific goods | 4 units for 120g | 8 for 240g | 12 for 360g |
+| Any goods | 12 units for 90g | 24 for 180g | 36 for 270g |
+| Sales revenue | 300g for 160g | 1,500g for 320g | 5,000g for 480g |
+
+Stock your shop as usual. NPC sales and confirmed party purchases count from acceptance until the deadline. The owner sees progress in the shop menu, and a nearby friend sees the goal before browsing. Caravan deliveries and dividends are separate. A win pays the till automatically and gives 1 XP per 10 bonus gold, +2 reputation and +4 local prosperity. Bonuses are untaxed and do not inflate sales milestones. After a win, wait 24 business hours for another job. Expired contracts can be replaced immediately. Closing a counter cancels its job.
+
+**F10 > Market report** shows current and upcoming events. Every 72 business hours, each hold rotates to a new pair of categories. Those goods attract 75% extra NPC demand and up to 15% extra on new caravan import quotes within the regional price cap. Customer limits still apply. A specialist receives a compatible goal even when the event goods cannot be sold there. Prosperity adds up to 25% demand across categories and loses one point at midnight. Events are simulated through Trade Empire. Each save uses its business clock and local prosperity.
+
+**F10 > Guild > Investments** opens at Trader rank (250 XP). A 2,000 gold stake requires a license in that city. Choose Whiterun grain, Windhelm hides, Riften fish, Solitude cloth or Markarth metal. One stake per industry earns 0–240 gold every seven business days based on market rates, events and prosperity. Return here to collect accumulated dividends or sell for 1,800 gold plus outstanding dividends. The Guild ledger shows recent transactions. Holdings belong to the local player.
+
+### Beta smoke test
+
+Back up both save files. Load a 0.7 business, accept a volume job and sell part of the target. Save, reload and verify progress. Have a party member buy the final items and check for one payout. Try **set TE_AdvanceDays to 3** on a test save to cross an event change, and seven days for investment income. Check the existing stall, shop upgrades and caravan after reloading.
+
+## Starter cart and trading house
+
+Stalls use the small Whiterun stand. Rented and owned shops use an original timber building with a pitched roof, stock shelves and an open entrance. Walk inside to activate the shop or use F10. The room shares the city worldspace, so there is no loading door or separate cell. Buying the deed keeps the building and removes rent. No vanilla merchant or existing building is replaced.
+
+**Upgrading an existing business**. Go to the original city's market. Choose **F10 > My stall**, **My storefront** or **My shop**, then **Choose site**. This works even if the old counter is buried. The move is free and keeps the shop ID, inventory, till, lease dates, active contract and upgrades. Stand outside before moving a building. Both players need the full new package with the mesh and textures.
+
+| Market | Landmarks |
+| --- | --- |
+| Whiterun | Belethor’s General Goods, The Bannered Mare |
+| Riften | The Pawned Prawn, The Bee and Barb |
+| Solitude | Bits and Pieces, Radiant Raiment |
+| Windhelm | The White Phial, Sadri’s Used Wares |
+| Markarth | Arnleif and Sons, Silver-Blood Inn |
+
+Each landmark has fixed left and right plots measured from its exterior door, facing out towards the market. The menu surveys nearby plots and hides obstructed, occupied or uneven sites. Stand near the landmark entrance, away from the plot. A site must pass the checks again when confirmed. If none are available, try the other landmark. The SKSE log records detected doors and eligible site counts. Changes to city layouts, door links or names can prevent detection.
+
+**Beta limits**. These offsets are candidates and need testing in all five cities. Surface probes cannot guarantee clear NPC routes. The building has collision but does not edit navmeshes. Buyers remain simulated. Verify the doorway, floors, street access, relocation and party mirrors on a backup before using a main save. Vanilla shop buyouts are future work.
+
+At 5,000 XP, own a debt-free shop with at least one improvement and open **F10 > Caravans**. Choose from eight destinations, ranked by expected margin. The best wholesale cargo for each route depends on current prices. The contract locks the payout at dispatch. The player funds the cargo and freight separately from shop inventory. An optional 150 gold escort prevents a 10% chance of losing half the cargo.
+
+One simulated shipment can travel at a time. Delivery takes 48 business hours to a market city or 72 to a smaller capital. Check F10 for time remaining and lifetime margins. The full payment goes into the owned shop till. Only positive margin counts for tax and XP. Purchases reduce local supply and deliveries increase destination supply when regional prices are active. Routes run on the business clock and include time spent waiting. Wagons are simulated.
+
+## A Merchant's Charter
+
+Choose **F10 > Merchant quest** and select a market. The journal follows your current business, so existing merchants skip completed steps. Enable tracking in the journal to see markers. End the steward conversation for the license offer or papers. Select a listed market plot at the two placement steps. The other objectives point to the steward or your counter. Check the F10 quest page for live requirements. If the steward is missing or displaced by the civil war, enable menu licenses in the MCM to skip steward visits. Direct F10 trading stays available without the quest.
+
+At rank 3 (1,500 XP), earn 5,000 gold through your rented storefront, reach 40 reputation there and settle outstanding debts. Stand at it and choose **Buy shop**. The permanent 10,000 gold deed keeps the same building, stock, till, sales, reputation, prices and tax cycle. It removes rent and specialty restrictions. Deeds cannot be resold. Keep the stall and rent a second counter if you still meet the lease requirements.
+
+**Improvements** shows last week's sales less charges, before stock costs or theft. Start with 80 distinct goods, 2,000 gold per item and up to 30 customers daily. Buy a warehouse for 120 types, a vault to prevent theft, a showroom for a 5,000 limit and 25% higher draw, or a clerk for 40 customers and double unattended draw. Clerk wages of 150 gold begin at the next bill and continue even while debt pauses the bonus. The first improvement completes the charter.
+
+## Developer testing
 
 Open the Skyrim console, type a command, close the console and resume gameplay. Wait for the notification or check F10. Each setting is consumed once. These change the local business on the current save and can affect party listings and prices.
 
@@ -16,19 +68,20 @@ Open the Skyrim console, type a command, close the console and resume gameplay. 
 | `set TE_SetRep to 80` | Sets reputation on every locally owned shop. Range 0 to 100. |
 | `set TE_AdvanceDays to 7` | Adds 1 to 30 days to this save's business clock. Runs sales, fees, tax, robbery rolls and market decay. Does not change Skyrim time. Test on a separate save. |
 | `set TE_UnlockTier to 2` | Bypasses rank, sales, speech and stall age for renting. Set to 1 to restore normal checks. No change to XP, licenses, gold or other players. |
+| `set TE_UnlockTier to 3` | Bypass lease and deed milestones. Still requires gold, a license, a rented counter and no debt. Reset with 1. |
 
 ## Renting a storefront
 
-Choose **F10 > Rent storefront** to see progress. Reach 250 XP, sell 2,500 gold through your current stall, keep it seven days and reach Speech 30. Stand outdoors in one of the five licensed market cities with space ahead, away from your stall. Choose a specialty and confirm the 2,000 gold signing fee. The city trade license is still required. Rent of 100 gold plus tax is collected every seven business days from opening. F10 > My storefront and F10 > My stall manage separate counters, tills and stock. Ending the lease returns stock and settles debts without refunding the fee.
+Choose **F10 > Rent storefront** to see progress. Reach 250 XP, sell 2,500 gold through your current stall, keep it seven days and reach Speech 30. Go to one of the five licensed markets. Choose a specialty and confirm the 2,000 gold signing fee. The city trade license is still required. Rent of 100 gold plus tax is collected every seven business days from opening. F10 > My storefront and F10 > My stall manage separate counters, tills and stock. Ending the lease returns stock and settles debts without refunding the fee.
 
-This first installment uses the existing outdoor Whiterun counter model. Separate interiors, back rooms and the four smaller capitals remain planned. Eight specialties use broad item categories. The counter accepts 40 distinct base item types worth up to 500 gold each, including enchanted items within that limit. Check returned stock when closing the chest. Customers are capped at 15 per day and sales continue at full rate while away.
+The storefront occupies a walk-in shop. Eight specialties use broad item categories. The counter accepts 40 distinct base item types worth up to 500 gold each, including enchanted items within that limit. Check returned stock when closing the chest. Customers are capped at 15 per day and sales continue at full rate while away.
 
 For a co-op test, rent one counter beside an existing business with enough room between them. Stock both. Verify the other player sees Browse only, buy the last item, check the correct till and reconnect. End the lease and confirm only the rented counter disappears. Repeat with the other player as owner.
 
 ## What's in this version
 
 - **Trade licenses.** Before trading in a hold, buy its trade license from the steward (Proventus Avenicci in Dragonsreach, Jorleif in the Palace of the Kings, Anuriel in Mistveil Keep, Falk Firebeard in the Blue Palace, Raerek in Understone Keep). It costs 1,000 gold, once per hold. Press F10 in the city to be told who to see; when you finish talking to the steward, you're offered the license. If the steward is dead, an MCM option lets you buy it from the menu instead.
-- **Market stalls.** With the license, use F10 > My stall outdoors in Whiterun, Riften, Windhelm, Solitude or Markarth to set up a stall in front of you. The permit costs 300 gold, plus 25 gold a week.
+- **Market stalls.** With the license, use F10 > My stall outdoors in Whiterun, Riften, Windhelm, Solitude or Markarth to choose an available market plot. The permit costs 300 gold, plus 25 gold a week.
 - **Stocking.** Activate your stall and choose Stock to open its stock chest. A stall sells anything worth up to 50 gold that isn't enchanted. Anything else goes back to your inventory, along with gold, keys and quest items.
 - **NPC sales.** Every game hour from 06:00 to 22:00, townsfolk buy from your stall. Gold goes into the till. Sleeping, waiting and fast travel catch up the hours you skipped.
 - **Competition.** Each city has a set number of customers for each kind of goods, shared between your stall and the town's merchants. Lower prices and better reputation win you a bigger share. Each city has its own specialties: weapons sell well in Whiterun, food in Markarth, and so on.
@@ -39,7 +92,7 @@ For a co-op test, rent one counter beside an existing business with enough room 
 - **Reputation.** It starts at 30 and rises by 1 for every 500 gold sold. It drops if prices are over 150% or the stall sits empty for 3 days.
 - **Weekly bill.** Every 7 days the stall pays its permit fee and tax from the till: 10% on the first 2,000 gold of sales, 15% on the next 3,000, and 20% above that. If the till can't cover it, the shop owes the rest.
 - **Till robberies.** A till holding over 1,000 gold has a 2% chance a day of losing a quarter of it. Collect your gold often, or turn robberies off in the MCM.
-- **Merchant rank.** You earn 1 XP for every 10 gold sold. The ranks are Peddler, Trader (250 XP), Merchant (1,500) and Master merchant (5,000). Trader opens the storefront path. Buildings and trading houses are still planned.
+- **Merchant rank.** You earn 1 XP for every 10 gold sold. The ranks are Peddler, Trader (250 XP), Merchant (1,500) and Master merchant (5,000). Trader opens the storefront path. Merchant opens shop ownership. Master merchant unlocks the caravan desk.
 - **Sales ledger.** The latest sales, bills and robberies for each shop.
 - **Buying from party members (Skyrim Together).** Every player's stall appears in everyone else's world. Activate one and choose Browse: pick an item and quantity at the owner’s quoted price. Gold is reserved, and the owner confirms the sale before you receive the goods. Requests while the owner is offline wait until they reconnect.
 - **Party discount.** Under Prices, set how much less party members pay (0%, 10%, 25% or 50%). NPC customers always pay full price.
@@ -73,18 +126,20 @@ Co-op needs [STR Plugin Messaging API](https://github.com/Caelvanost/STRPluginMe
 ## Known limitations
 
 - Not tested in-game yet. Check the log (below) if something doesn't work.
-- Stalls can be set up anywhere outdoors in the five market cities, not only in the market square.
+- Only the five named city markets have approved plot candidates.
 - Existing saves may contain untracked legacy stall duplicates. The migration only removes known safe mirrors; use F10 > Party shops if activation fails.
 - The town's own merchants are a fixed competitor for now. Their own business simulation, with gold that rises and falls, is still planned.
 - Connected clients exchange their regional supply contributions and calculate a combined rate. This converges through snapshots, not a persistent server ledger. Differences in game clocks and offline clients can lead to different rates. Vanilla merchant transactions and buying-driven shortages are not implemented yet.
 - Purchases from stale listings are rejected/refunded. An offline owner must return before reserved gold can settle; independent save rollback is not supported. V1 and v2 cannot trade with each other. The full in-game multiplayer test is pending.
-- Regional prices only affect Trade Empire shops in this version. Vanilla barter, prosperity, physical market reports and NPC merchant gold/restocking are future phases.
+- Regional prices only affect Trade Empire shops in this version. Vanilla barter, physical market reports and NPC merchant gold/restocking are future phases.
 
 ## Logs
 
 Everything the mod does is written to `Documents/My Games/Skyrim Special Edition/SKSE/TradeEmpire.log`. Please include it with any bug report.
 
 ## Building
+
+The hall mesh is checked into package/Meshes. To regenerate it, compile tools/shop_mesh.cpp as C++17 against nifly 108d7d6168aae5dbbc4bd7169b70fbdc8fa5f515 and pass the output NIF path. The ESP generator builds the matching DDS textures.
 
 GitHub Actions builds pushes to main and pull requests (see `.github/workflows/build.yml`). To build locally on Windows you need Visual Studio 2022 (C++ workload), CMake 3.25+, Ninja and vcpkg (`VCPKG_ROOT` set):
 

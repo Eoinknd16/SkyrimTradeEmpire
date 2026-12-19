@@ -1,5 +1,11 @@
+#include "Sites.h"
+#include "Contracts.h"
+#include <cstring>
+#include <vector>
+#include "Caravan.h"
 #include "Market.h"
 #include "Trader.h"
+#include "Merchant.h"
 #include "CoopRules.h"
 
 #include <cstdlib>
@@ -17,18 +23,176 @@ namespace
 			std::exit(EXIT_FAILURE);
 		}
 	}
+	void TestGuild()
+	{
+		using namespace ECO;
+		using namespace ECO::Contracts;
+		for (unsigned h = 0; h < kHoldCount; ++h) {
+			auto hold = static_cast<Hold>(h);
+			std::array<bool, kCategoryCount> seen{};
+			for (unsigned period = 0; period < calendar.size(); ++period) {
+				const auto hour = duration * period;
+				auto event = Event(hold, hour);
+				Check(event.name == Event(hold, hour + 71).name && event.name != Event(hold, hour + 72).name, "event boundaries");
+				seen[static_cast<unsigned>(event.first)] = true;
+				seen[static_cast<unsigned>(event.second)] = true;
+				for (unsigned t = 0; t < Trader::names.size(); ++t) {
+					const auto type = static_cast<Trader::Type>(t);
+					const auto offers = Board(hold, hour, 1, type);
+					Check(Trader::Accepts(type, offers[0].goods, 10), "legal specialist offer");
+				}
+			}
+			Check(std::ranges::all_of(seen, [](bool value){return value;}), "calendar covers every category");
+		}
+		for (unsigned tier = 0; tier < 3; ++tier) {
+			for (auto o : Board(Hold::Whiterun, 0, tier, Trader::Type::General)) {
+				Job job;
+				Check(job.Start(o, 100) && !job.Start(o, 101), "single active contract");
+				Check(!job.Sale(99, o.goods, 1, 1) && job.progress == 0, "no retroactive credit");
+				if (o.goal == Goal::Featured)
+					Check(!job.Sale(110, Category::Food, 20, 200) && !job.progress, "wrong category");
+				Check(job.Sale(112, o.goods, 1, 2) == 0 && job.progress == (o.goal == Goal::Revenue ? 2 : 1), "partial sale");
+				std::vector<std::uint8_t> bytes;
+				const Job& saved = job;
+				Job::Fields(saved, [&](const auto& value) {
+					auto* begin = reinterpret_cast<const std::uint8_t*>(&value);
+					bytes.insert(bytes.end(), begin, begin + sizeof(value));
+					return true;
+				});
+				std::size_t offset = 0;
+				auto read = [&](auto& value) {
+					if (offset + sizeof(value) > bytes.size()) return false;
+					std::memcpy(&value, bytes.data()+offset, sizeof(value));
+					offset += sizeof(value);
+					return true;
+				};
+				Job restored;
+				Check(Job::Fields(restored,read) && offset == bytes.size() && restored.Valid() &&
+					restored.offer == o && restored.due == 172 && restored.progress == job.progress, "job round trip");
+				bytes.pop_back();
+				offset = 0;
+				Job truncated;
+				Check(!Job::Fields(truncated,read), "truncated job");
+				Check(restored.Sale(171, o.goods, 1000, 10000) == o.reward, "late sale succeeds");
+				Check(!restored.Sale(171, o.goods, 1000, 10000) && restored.bonuses == o.reward &&
+					restored.completed == 1 && restored.Valid(), "no duplicate award");
+				Check(!restored.Start(o,194) && restored.Start(o,195), "24h cooldown");
+				Check(!job.Sale(172, o.goods, 100, 10000) && job.Expire(172) && !job.Expire(173) &&
+					job.missed == 1 && job.Start(o,173), "expiry and retry");
+			}
+		}
+		Job bad;
+		Check(!bad.Start({Goal::Revenue,Category::Food,1,9999},100), "forged reward");
+		Check(!Notice{static_cast<Goal>(8),Category::Food,10,0}.Valid() &&
+			!Notice{Goal::Featured,Category::kCount,10,0}.Valid() &&
+			!Notice{Goal::Volume,Category::Food,10,10}.Valid(), "invalid party notice");
+		Town town;
+		for (int i=0;i<10;++i) town.Success();
+		Check(town.Valid() && town.Demand(true)==200 && town.Demand(false)==125, "prosperity cap");
+		for (int i=0;i<30;++i) town.Midnight();
+		Check(town.prosperity==0 && town.Demand(false)==100, "prosperity decay");
+		Stake stake;
+		Check(stake.Buy(22) && !stake.Buy(23) && stake.Valid(), "one stake per industry");
+		Check(!stake.Credit(189, 80) && stake.Credit(190, 80) && !stake.Credit(190, 80), "weekly accrual");
+		Check(stake.Collect(false)==80 && !stake.Collect(false), "no double withdrawal");
+		Check(stake.Credit(358, 90) && stake.Collect(true)==1890 && !stake.Collect(true) && stake.Valid(), "dividends at sale");
+		Check(stake.Buy(1000) && !stake.Credit(1001,90) && stake.Credit(2000,90) && stake.due>2000 &&
+			stake.balance==90, "catch-up with capped gap");
+		Check(Dividend(10000,0,false)==80 && Dividend(10000,25,true)==160 &&
+			Dividend(0,0,false)==0 && Dividend(20000,25,true)==240, "dividend rates");
+	}
 }
 
 int main()
 {
+	TestGuild();
+	using namespace ECO::Sites;
+	for (unsigned i=0; i<markets.size(); ++i) {
+		Check(markets[i][0].key != markets[i][1].key, "two distinct market landmarks");
+		for (unsigned j=0; j<plots.size(); ++j) {
+			auto plot = plots[j];
+			Check(Valid(0,j) && Valid(1,j) && !Valid(2,j), "market plot index");
+			auto point = Offset({100,200,30},0,plot.side,plot.forward);
+			Check(point.x == 100+plot.side && point.y == 200+plot.forward && point.z==30, "fixed landmark offsets");
+			Check(std::abs(plot.side)>=350 && plot.forward>=300, "door clearance");
+			auto turned = Offset({0,0,0},1.57079633f,plot.side,plot.forward);
+			Check(std::abs(turned.x-plot.forward)<0.01f && std::abs(turned.y+plot.side)<0.01f, "rotated market");
+		}
+	}
+	Check(!Valid(0,6) && Level(50,55,false) && !Level(50,56,false), "cart slope limits");
+	Check(Level(-100,-90,true) && !Level(0,11,true) && !Level(1,0,true), "building slope limits");
+	Check(Inside(0,0,9,0) && !Inside(153,0,9,0) && !Inside(0,0,220,0), "counter indoors");
+	Check(!Inside(148,0,9,1.57079633f) && Inside(0,148,9,1.57079633f), "turned shop entrance");
 	using namespace ECO;
+	Check(Merchant::Radius(true)*2 == Merchant::Radius(false), "single-width starter placement");
+	Check(Caravan::Eligible(5000,true,0) && !Caravan::Eligible(4999,true,0) &&
+		!Caravan::Eligible(5000,false,0) && !Caravan::Eligible(5000,true,1), "caravan requirements");
+	for (unsigned h=0; h<5; ++h) {
+		for (unsigned d=0; d<kHoldCount; ++d) {
+			auto home = static_cast<Hold>(h);
+			auto dest = static_cast<Hold>(d);
+			auto quote = Caravan::Best(home, dest, Market::Specialty);
+			if (home == dest) {
+				Check(quote.hours == 0, "no local caravan");
+				continue;
+			}
+			Check(quote.hours == (d>=5 ? 72u : 48u), "journey time");
+			Check(quote.destination == dest && quote.Margin() > 0, "profitable default route");
+			for (bool guarded : {false,true}) {
+				Caravan::Trip trip;
+				Check(trip.Depart(quote, guarded, 50), "dispatch");
+				Check(!trip.Depart(quote, guarded, 50), "one active trip");
+				Check(trip.Arrive(trip.due-1,false)==0, "no early payment");
+				auto restored = trip;
+				const int gold = restored.Arrive(trip.due+24,true);
+				Check(gold==(guarded ? quote.payout : quote.payout/2), "ambush");
+				Check(restored.profit==gold-quote.cost-(guarded ? 150 : 0), "margin and guards");
+				Check(restored.Arrive(trip.due+48,false)==0 && restored.completed==1, "no double settlement");
+				Check(restored.Depart(quote,false,200) && restored.Arrive(300,false)==quote.payout &&
+					restored.completed==2 && restored.Valid(), "repeat contract");
+			}
+		}
+	}
+	Caravan::Trip bad;
+	bad.destination=Hold::kCount;
+	Check(!bad.Valid(), "invalid route rejected");
+
+	Check(Merchant::Eligible(1500,5000,40,0,false), "deed milestones");
+	Check(!Merchant::Eligible(1499,5000,40,0,false), "rank gate");
+	Check(!Merchant::Eligible(1500,4999,40,0,false), "sales gate");
+	Check(!Merchant::Eligible(1500,5000,39,0,false), "reputation gate");
+	Check(!Merchant::Eligible(1500,5000,40,1,true), "debt survives override");
+	Check(Merchant::Eligible(0,0,0,0,true), "developer deed override");
+	for (unsigned mask=0; mask<16; ++mask) {
+		Merchant::Property property;
+		for (unsigned i=0; i<4; ++i) {
+			if (mask & (1u<<i)) {
+				Check(property.Install(i), "install upgrade");
+				Check(!property.Install(i), "no duplicate charge");
+			}
+		}
+		Check(property.Valid() && !property.Install(4), "valid property");
+		Check(property.Capacity()==((mask&1)?120:80), "storage");
+		Check(property.Has(Merchant::Vault)==bool(mask&2), "vault");
+		Check(property.Limit()==((mask&4)?5000:2000), "value limit");
+		Check(property.Wages()==((mask&8)?150:0), "wages");
+		Check(property.Customers(0)==((mask&8)?40:30) && property.Customers(1)==30, "clerk debt");
+		Check(property.Draw(false,0)==((mask&4)?1.25f:1.f)*((mask&8)?2.f:1.f), "away draw");
+		Check(property.Draw(false,1)==property.Draw(true,0), "clerk suspension");
+	}
+	Check(!Merchant::Property{16}.Valid(), "unknown upgrade");
+	for (int n=0; n<=9; ++n)
+		Check(Merchant::Objective(n>=1,n>=2,n>=3,n>=4,n>=5,n>=6,n>=7,n>=8,n>=9)==10*(n+1), "charter path");
+	Check(Merchant::Objective(false,false,false,false,true,false,false,false,false)==60, "existing lease");
+	Check(Merchant::Objective(false,false,false,false,false,false,false,true,false)==90, "existing deed");
+
 	Check(Trader::Eligible(250,2500,30,7),"trader milestones");
 	Check(!Trader::Eligible(249,2500,30,7) && !Trader::Eligible(250,2499,30,7) &&
 		!Trader::Eligible(250,2500,29,7) && !Trader::Eligible(250,2500,30,6),"each milestone required");
 	Check(Trader::Valid(0,250) && Trader::Valid(0,0) && !Trader::Valid(0,2.5f),"xp commands");
 	Check(Trader::Valid(1,100) && !Trader::Valid(1,101) && !Trader::Valid(1,-2),"reputation bounds");
 	Check(Trader::Valid(2,30) && !Trader::Valid(2,31) && !Trader::Valid(2,0),"day bounds");
-	Check(Trader::Valid(3,2) && !Trader::Valid(3,3),"implemented tiers");
+	Check(Trader::Valid(3,2) && Trader::Valid(3,3) && !Trader::Valid(3,4) && !Trader::Valid(3,0),"implemented tiers");
 	constexpr Category examples[]={Category::Misc,Category::Armour,Category::Ingredients,Category::Magic,
 		Category::Jewellery,Category::Arrows,Category::Clothing,Category::Food};
 	for (unsigned i=0;i<Trader::names.size();++i) {

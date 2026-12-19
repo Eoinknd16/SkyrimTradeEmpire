@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.25)
 
 project(
 	TradeEmpire
-	VERSION 0.5.0
+	VERSION 0.9.0
 	LANGUAGES CXX
 )
 
@@ -78,6 +78,7 @@ add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
 	COMMAND "${CMAKE_COMMAND}" -E make_directory "${DIST_DATA}/SKSE/Plugins"
 	COMMAND "${CMAKE_COMMAND}" -E copy_if_different "$<TARGET_FILE:${PROJECT_NAME}>" "${DIST_DATA}/SKSE/Plugins"
 	COMMAND "${CMAKE_COMMAND}" -E copy_if_different "$<TARGET_PDB_FILE:${PROJECT_NAME}>" "${DIST_DATA}/SKSE/Plugins"
+	COMMAND "${CMAKE_COMMAND}" -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/package/Meshes" "${DIST_DATA}/Meshes"
 	COMMAND "${CMAKE_COMMAND}" -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/package/MCM" "${DIST_DATA}/MCM"
 	VERBATIM
 )

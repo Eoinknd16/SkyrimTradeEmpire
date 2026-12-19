@@ -35,7 +35,7 @@ namespace ECO::Simulation
 			case Tier::Storefront:
 				return 15;
 			default:
-				return 30;
+				return a_shop.property.Customers(a_shop.debt);
 			}
 		}
 
@@ -53,6 +53,7 @@ namespace ECO::Simulation
 
 		float WeeklyFee(const Shop& a_shop)
 		{
+			if (a_shop.tier == Tier::ShopBuilding) return static_cast<float>(a_shop.property.Wages());
 			return a_shop.tier == Tier::Stall ? static_cast<float>(Shops::kStallWeeklyFee) : 100.0f;
 		}
 
@@ -62,7 +63,8 @@ namespace ECO::Simulation
 			const float reputation = 0.6f + 0.8f * std::clamp(a_shop.reputation, 0.0f, 100.0f) / 100.0f;
 			const float price = 100.0f / static_cast<float>(std::max(a_shop.markupPercent, 1));
 			const float tending = a_tending ? 3.0f : (a_shop.tier == Tier::Stall ? 0.5f : 1.0f);
-			return reputation * price * price * SizeFactor(a_shop) * tending;
+			const float draw = a_shop.tier == Tier::ShopBuilding ? a_shop.property.Draw(a_tending, a_shop.debt) : 1.0f;
+			return draw * reputation * price * price * SizeFactor(a_shop) * tending;
 		}
 
 		// 10% on the first 2,000 gold a week, 15% on the next 3,000, 20% above 5,000.
@@ -118,7 +120,10 @@ namespace ECO::Simulation
 				if (items.empty()) {
 					continue;
 				}
-				const double mean = CustomerPool(a_shop.hold, static_cast<Category>(c)) / kOpenHours * share * income;
+				const auto category = static_cast<Category>(c);
+				const auto featured = Contracts::Event(a_shop.hold, a_hour).Wants(category);
+				const auto demand = state.TownFor(a_shop.hold).Demand(featured);
+				const double mean = CustomerPool(a_shop.hold, category) / kOpenHours * share * income * demand / 100.0;
 				const std::uint64_t key = (static_cast<std::uint64_t>(a_shop.id) << 8) | c;
 				const int buyers = Poisson(mean, state.seed, a_hour, key);
 
@@ -159,7 +164,7 @@ namespace ECO::Simulation
 					a_shop.customersToday += 1;
 					const auto what = quantity > 1 ? std::format("{} x{}", name, quantity) : name;
 					RecordSale(a_shop, price, a_hour, std::format("Sold {}", what));
-					RecordMarketSale(a_shop, static_cast<Category>(c), quantity);
+					RecordMarketSale(a_shop, category, quantity, price, a_hour);
 					Coop::MarkDirty(a_shop.uid);
 					if (a_tending && Settings::Get().saleNotifications) {
 						Notify(std::format("Sold {} for {} gold", what, GoldText(price)));
@@ -177,7 +182,7 @@ namespace ECO::Simulation
 			a_shop.customersToday = 0;
 
 			// Robbery: a till over 1,000 gold has a 2% chance a day of losing a quarter.
-			if (Settings::Get().robberies && a_shop.till > 1000 && Roll(state.seed, a_day, a_shop.id, kSaltRobbery) < 0.02) {
+			if (!a_shop.property.Has(Merchant::Vault) && Settings::Get().robberies && a_shop.till > 1000 && Roll(state.seed, a_day, a_shop.id, kSaltRobbery) < 0.02) {
 				const auto lost = a_shop.till / 4;
 				a_shop.till -= lost;
 				state.AddLedger(a_day * 24, a_shop.id, -lost, "Thieves robbed the till");
@@ -205,6 +210,8 @@ namespace ECO::Simulation
 			auto&      state = State::Get();
 			const auto tax = WeeklyTax(a_shop.weekSales);
 			const auto fee = static_cast<std::int32_t>(WeeklyFee(a_shop));
+			a_shop.property.lastSales = a_shop.weekSales;
+			a_shop.property.lastCharges = tax + fee;
 			const auto bill = tax + fee + a_shop.debt;
 			const auto paid = std::min(bill, std::max(a_shop.till, 0));
 			a_shop.till -= paid;
@@ -212,7 +219,7 @@ namespace ECO::Simulation
 
 			std::string text = std::format("Weekly bill: {} gold tax on {} gold of sales", GoldText(tax), GoldText(a_shop.weekSales));
 			if (fee > 0) {
-				text += std::format(", {} gold {}", fee, a_shop.tier==Tier::Storefront ? "rent" : "permit fee");
+				text += std::format(", {} gold {}", fee, a_shop.tier == Tier::ShopBuilding ? "wages" : (a_shop.tier == Tier::Storefront ? "rent" : "permit fee"));
 			}
 			state.AddLedger(a_day * 24, a_shop.id, -paid, text);
 			if (a_shop.debt > 0) {
@@ -223,19 +230,58 @@ namespace ECO::Simulation
 			a_shop.weekSales = 0;
 		}
 
+		void Deliver(std::uint32_t hour)
+		{
+			auto& state = State::Get();
+			auto& trip = state.trip;
+			if (!trip.due || trip.due > hour) return;
+			auto* shop = state.OwnedShop();
+			if (!shop) return;
+			const bool lost = !trip.guarded && Roll(state.seed, trip.due, shop->id, 0xCA70) < 0.10;
+			const int paid = trip.Arrive(hour, lost);
+			// Return principal to the till without counting it as taxable sales or XP.
+			const int gain = std::max(0, paid - trip.cost);
+			shop->till += paid;
+			shop->weekSales += gain;
+			shop->lifetimeSales += gain;
+			AddXP(gain);
+			if (Settings::Get().regionalPrices && state.market.Trade(trip.destination, trip.goods,
+				lost ? Caravan::units / 2 : Caravan::units)) Coop::MarkMarketDirty();
+			const auto note = std::format("{} caravan to {}. Margin {:+} gold",
+				lost ? "Raided" : "Delivered", CityName(trip.destination), paid - trip.cost);
+			state.AddLedger(hour, shop->id, paid, note);
+			Notify(std::format("{}. {} gold in your shop till.", note, paid));
+		}
+
 		void RunHour(std::uint32_t a_hour, bool a_canTend)
 		{
 			auto&      state = State::Get();
+			Deliver(a_hour);
 			const auto hourOfDay = a_hour % 24;
 			const auto day = a_hour / 24;
 			// Global per-save market tick, not once per shop (including days with no shops).
+			if (hourOfDay == 0) {
+				for (auto& town : state.towns) town.Midnight();
+			}
+			for (unsigned i = 0; i < state.stakes.size(); ++i) {
+				auto& stake = state.stakes[i];
+				if (!stake.due || a_hour < stake.due) continue;
+				if (stake.Credit(a_hour, EstimateDividend(i, a_hour))) {
+					state.AddLedger(a_hour, 0, 0, std::format("{} dividend available: {} gold", Contracts::industries[i].name, stake.last));
+				}
+			}
 			if (hourOfDay == 0 && state.market.Decay()) {
 				Coop::MarkMarketDirty();
 			}
 			for (auto& shop : state.shops) {
+				if (shop.job.Expire(a_hour)) {
+					state.AddLedger(a_hour, shop.id, 0, "Contract expired");
+					Coop::MarkDirty(shop.uid);
+					Notify(std::format("{} contract expired. New offers under F10.", ShopTitle(shop)));
+				}
 				if (hourOfDay == 0) {
 					NewDay(shop, day);
-					if (shop.tier==Tier::Storefront ? (day>shop.openedDay && (day-shop.openedDay)%7==0) : day%7==0) {
+					if (shop.tier != Tier::Stall ? (day>shop.openedDay && (day-shop.openedDay)%7==0) : day%7==0) {
 						WeeklyBill(shop, day);
 					}
 				}
@@ -258,6 +304,15 @@ namespace ECO::Simulation
 		}
 	}
 
+	int EstimateDividend(unsigned index, std::uint32_t hour)
+	{
+		if (index >= Contracts::industries.size()) return 0;
+		const auto hold = static_cast<Hold>(index);
+		const auto category = Contracts::industries[index].goods;
+		const auto rate = Settings::Get().regionalPrices ? Coop::MarketRate(hold, category) : Market::kNormal;
+		return Contracts::Dividend(rate, State::Get().TownFor(hold).prosperity, Contracts::Event(hold, hour).Wants(category));
+	}
+
 	void RecordSale(Shop& a_shop, std::int32_t a_gold, std::uint32_t a_hour, std::string a_ledgerText)
 	{
 		a_shop.till += a_gold;
@@ -272,9 +327,19 @@ namespace ECO::Simulation
 		State::Get().AddLedger(a_hour, a_shop.id, a_gold, std::move(a_ledgerText));
 	}
 
-	void RecordMarketSale(const Shop& a_shop, Category a_category, std::int32_t a_count)
+	void RecordMarketSale(Shop& a_shop, Category a_category, std::int32_t a_count, std::int32_t gold, std::uint32_t hour)
 	{
 		auto& state = State::Get();
+		const int reward = a_shop.job.Sale(hour, a_category, a_count, gold);
+		if (reward > 0) {
+			// A guild grant is separate from sales and therefore never feeds another contract.
+			a_shop.till += reward;
+			AddXP(reward);
+			AddReputation(a_shop, 2.0f);
+			state.TownFor(a_shop.hold).Success();
+			state.AddLedger(hour, a_shop.id, reward, "Merchant contract completed");
+			Notify(std::format("{} contract: +{} gold in till, +{} XP, +2 reputation.", ShopTitle(a_shop), reward, reward / 10));
+		}
 		if (a_count <= 0 || !Settings::Get().regionalPrices ||
 			!state.market.Trade(a_shop.hold, a_category, a_count)) {
 			return;
@@ -323,8 +388,9 @@ namespace ECO::Simulation
 				state.extraDays+=v;
 				Notify(std::format("Simulating {} additional business days",v));
 			} else {
-				state.bypassStorefront=v==2;
-				Notify(state.bypassStorefront ? "Storefront milestones bypassed. License and rent still required." : "Normal storefront milestones restored");
+				state.bypassStorefront = v >= 2;
+				state.bypassDeed = v == 3;
+				Notify(state.bypassDeed ? "Lease and deed milestones bypassed. Costs and debt still apply." : state.bypassStorefront ? "Storefront milestones bypassed. License and rent still required." : "Normal storefront milestones restored");
 			}
 		}
 	}
@@ -351,6 +417,7 @@ namespace ECO::Simulation
 		}
 
 		Coop::Tick();
+		Shops::GuideTick();
 
 		auto&      state = State::Get();
 		auto now = CurrentHour();

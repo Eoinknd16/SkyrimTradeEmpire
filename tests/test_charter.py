@@ -1,0 +1,58 @@
+"""Inspect the actual serialized quest, objectives, targets and ESL record count."""
+import struct
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+import make_esp
+
+
+def records(data):
+    pos = 0
+    while pos < len(data):
+        sig, size, _, form = struct.unpack_from("<4sIII", data, pos)
+        end = pos + size + (0 if sig == b"GRUP" else 24)
+        assert pos + 24 <= end <= len(data)
+        payload = data[pos+24:end]
+        yield sig, form, payload
+        if sig == b"GRUP":
+            yield from records(payload)
+        pos = end
+
+
+def test_charter():
+    entries = list(records(make_esp.build()))
+    assert struct.unpack_from("<II", entries[0][2], 10) == (len(entries)-1, 0x826)
+    counters = {fid: data for sig, fid, data in entries if sig == b"ACTI"}
+    assert len(counters) == 6
+    for local in (0x807, 0x808):
+        assert b"TradeEmpire\\Hall.nif" in counters[0x1000000 | local]
+    mesh = (Path(__file__).resolve().parents[1] / "package/Meshes/TradeEmpire/Hall.nif").read_bytes()
+    assert mesh.startswith(b"Gamebryo File Format") and b"bhkListShape" in mesh
+    assert b"bhkConvexVerticesShape" in mesh and b"BSTriShape" in mesh
+    for local in (0x801, 0x804, 0x805, 0x806):
+        record = counters[0x1000000 | local]
+        width = 64 if local >= 0x805 else 128
+        model = b"WRMarketStand03.nif" if local >= 0x805 else b"WRMarketStand01.nif"
+        assert model + bytes(1) in record
+        assert struct.pack("<6h", -width, -128, 0, width, 128, 256) in record
+    quests = {fid: data for sig, fid, data in entries if sig == b"QUST"}
+    assert sorted(quests) == [0x1000800, 0x1000825]
+    data = quests[0x1000825]
+    objectives, markers = [], []
+    while data:
+        tag, size = struct.unpack_from("<4sH", data)
+        field, data = data[6:6+size], data[6+size:]
+        assert len(field) == size
+        if tag == b"VMAD":
+            assert b"TradeEmpire_Guide" in field
+        if tag == b"QOBJ":
+            objectives.append(int.from_bytes(field, "little"))
+        if tag == b"QSTA":
+            assert field == bytes(8)
+            markers.append(objectives[-1])
+    assert objectives == list(range(10, 100, 10))
+    assert markers == [10, 30, 40, 60, 70, 80, 90]
+
+
+if __name__ == "__main__":
+    test_charter()

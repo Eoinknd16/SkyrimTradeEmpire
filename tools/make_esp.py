@@ -4,6 +4,7 @@
 - 0x801  ACTI  The market stall counter. The DLL places one in the world when a player
                sets up a stall, and opens the shop menu when it's activated.
 - 0x804  ACTI  Separate read-only party stall, same model, never grants owner controls.
+- 0x805 / 0x806  ACTI  Single-width starter cart and its party mirror.
 - 0x802  CONT  The stock chest base.
 - 0x803  CELL  A small interior cell nobody can reach, holding the stock chests.
 - 0x810+ REFR  Stock chests, one per shop slot (STOCK_SLOTS of them). Shops keep their
@@ -38,6 +39,7 @@ FORM_VERSION = 44                        # Skyrim SE records
 
 # Vanilla Whiterun market stand; resolve it from the installed game assets.
 # No model files are redistributed.
+CART_MODEL = r"Architecture\Whiterun\WRBuildings\WRMarketStand03.nif"
 STALL_MODEL = r"Architecture\Whiterun\WRBuildings\WRMarketStand01.nif"
 
 
@@ -107,14 +109,27 @@ def quest():
     return record("QUST", QUEST_ID, payload)
 
 
-def stall_base(remote=False):
+def stall_base(remote=False, cart=False):
     form_id = REMOTE_STALL_BASE_ID if remote else STALL_BASE_ID
     editor_id = "_PartyMarketStall" if remote else "_MarketStall"
+    if cart:
+        form_id = (SELF_INDEX << 24) | (0x806 if remote else 0x805)
+        editor_id += "Cart"
+    half_width = 64 if cart else 128
     return record("ACTI", form_id, b"".join([
         subrecord("EDID", zstring(PLUGIN_NAME + editor_id)),
-        subrecord("OBND", struct.pack("<6h", -128, -128, 0, 128, 128, 256)),
+        subrecord("OBND", struct.pack("<6h", -half_width, -128, 0, half_width, 128, 256)),
         subrecord("FULL", zstring("Party Market Stall" if remote else "Market Stall")),
-        subrecord("MODL", zstring(STALL_MODEL)),
+        subrecord("MODL", zstring(CART_MODEL if cart else STALL_MODEL)),
+    ]))
+
+
+def hall(remote):
+    return record("ACTI", (SELF_INDEX << 24) | (0x808 if remote else 0x807), b"".join([
+        subrecord("EDID", zstring("TE_PartyHall" if remote else "TE_MerchantHall")),
+        subrecord("OBND", struct.pack("<6h", -183, -182, -34, 183, 182, 306)),
+        subrecord("FULL", zstring("Party Shop" if remote else "Merchant Shop")),
+        subrecord("MODL", zstring(r"TradeEmpire\Hall.nif")),
     ]))
 
 
@@ -165,8 +180,44 @@ def command_globals():
     ])
 
 
+GUIDE = [
+    (10, "Speak to the steward about a trade license (1,000 gold)", True),
+    (20, "Choose a market pitch through F10 > My stall (300 gold)", False),
+    (30, "Run the stall for 7 days, sell 2,500 gold and reach 250 XP and Speech 30", True),
+    (40, "Speak to the steward about a storefront lease", True),
+    (50, "Rent a shop on a market plot through F10 (2,000 gold)", False),
+    (60, "Reach 1,500 XP, 5,000 storefront sales and 40 reputation. Clear debts", True),
+    (70, "Speak to the steward about buying your shop", True),
+    (80, "Buy the deed at your rented counter (10,000 gold)", True),
+    (90, "Install an improvement at your shop", True),
+]
+
+
+def merchant_quest():
+    vmad = struct.pack("<hhh", 5, 2, 1) + script_entry("TradeEmpire_Guide")
+    vmad += struct.pack("<bH", 2, 0) + lenstring("") + struct.pack("<H", 0)
+    payload = subrecord("EDID", zstring("TE_MerchantCharter"))
+    payload += subrecord("VMAD", vmad)
+    payload += subrecord("FULL", zstring("A Merchant's Charter"))
+    # Side quest started explicitly from the DLL, including on upgraded saves.
+    payload += subrecord("DNAM", struct.pack("<HBB4sI", 0x100, 30, 0, bytes(4), 8))
+    payload += subrecord("NEXT", b"")
+    for step, text, marker in GUIDE:
+        payload += subrecord("QOBJ", struct.pack("<H", step))
+        payload += subrecord("FNAM", bytes(4))
+        payload += subrecord("NNAM", zstring(text))
+        if marker:
+            payload += subrecord("QSTA", struct.pack("<iB3x", 0, 0))
+    payload += subrecord("ANAM", struct.pack("<I", 1))
+    payload += subrecord("ALST", bytes(4))
+    payload += subrecord("ALID", zstring("GuideTarget"))
+    payload += subrecord("FNAM", struct.pack("<I", 0x202))  # optional, allow reserved
+    payload += subrecord("ALED", b"")
+    return record("QUST", (SELF_INDEX << 24) | 0x825, payload)
+
+
 def header(num_records):
-    next_id = MIRROR_CHEST_REF + 1 + len(COMMANDS)
+    next_id = 0x826
     payload = subrecord("HEDR", struct.pack("<fII", 1.71, num_records, next_id))
     payload += subrecord("CNAM", zstring("Eoinknd16"))
     payload += subrecord("SNAM", zstring("Player shops and a living economy"))
@@ -178,17 +229,19 @@ def header(num_records):
 
 def build():
     # Top-level groups in the game's usual order: ACTI, CONT, QUST, CELL.
-    activators = group("ACTI", [stall_base(), stall_base(remote=True)])
+    activators = group("ACTI", [stall_base(remote, cart) for cart in (False, True) for remote in (False, True)] + [hall(False), hall(True)])
     containers = group("CONT", [chest_base()])
-    quests = group("QUST", [quest()])
+    quests = group("QUST", [quest(), merchant_quest()])
     cells = storage_cell_tree()
     # Records (ACTI, CONT, QUST, CELL, stock chests, browse chest) + groups (4 top-level + block, sub-block,
     # cell children, persistent children).
-    num_records = 5 + STOCK_SLOTS + 1 + 4 + 4
-    return header(num_records + len(COMMANDS) + 1) + command_globals() + activators + containers + quests + cells
+    num_records = 9 + STOCK_SLOTS + 1 + 4 + 4
+    return header(num_records + len(COMMANDS) + 2) + command_globals() + activators + containers + quests + cells
 
 
 if __name__ == "__main__":
     os.makedirs(os.path.dirname(os.path.abspath(sys.argv[1])), exist_ok=True)
     with open(sys.argv[1], "wb") as f:
         f.write(build())
+    from shop_textures import generate
+    generate(os.path.join(os.path.dirname(sys.argv[1]), "Textures", "TradeEmpire"))

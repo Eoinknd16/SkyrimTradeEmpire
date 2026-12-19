@@ -105,7 +105,8 @@ namespace ECO::Coop
 			if (!SameLocation(a_shop, ref)) return;
 			auto* base = ref->GetBaseObject();
 			// Legacy migration must never remove an owned stall or unrelated object.
-			if (base == Shops::RemoteStallBase() || (!a_shop.trusted && base == Shops::StallBase())) {
+			if (base == Shops::RemoteStallBase() || base == Shops::CounterBase(Tier::Stall, true) ||
+				base == Shops::CounterBase(Tier::Storefront, true) || (!a_shop.trusted && base == Shops::StallBase())) {
 				ref->Disable();
 				ref->SetDelete(true);
 			}
@@ -191,6 +192,13 @@ namespace ECO::Coop
 			std::string payload = std::format("SHOP\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{:.1f}\t{:.1f}\t{:.1f}\t{:.4f}\n",
 				a_shop.uid, rev, Clean(Net::ConfirmedOwnName()), Clean(ShopTitle(a_shop)), static_cast<int>(a_shop.hold),
 				static_cast<int>(a_shop.tier), a_shop.markupPercent, a_shop.partyDiscount, world, pos.x, pos.y, pos.z, counter->GetAngleZ());
+			if (a_shop.tier != Tier::Stall && counter->GetBaseObject() == Shops::CounterBase(a_shop.tier, false))
+				payload += "H\t1\n";
+			// Optional display-only line. Older clients skip unrecognised listing types.
+			if (a_shop.job.due > Simulation::CurrentHour()) {
+				const auto n = a_shop.job.Status();
+				payload += std::format("J\t{}\t{}\t{}\t{}\n", static_cast<int>(n.goal), static_cast<int>(n.goods), n.target, n.progress);
+			}
 			for (const auto& listing : BuildListing(a_shop)) {
 				const auto line = std::format("I\t{}\t{}\t{}\n", listing.count, listing.price, Clean(listing.key));
 				if (payload.size() + line.size() > STRPM::kMaxPayloadBytes - 64) {
@@ -258,7 +266,7 @@ namespace ECO::Coop
 			int hold{}, tier{};
 			if (!Parse(head[1], incoming.uid) || !incoming.uid || !Parse(head[2], incoming.rev) ||
 				!Parse(head[5], hold) || hold < 0 || hold >= static_cast<int>(kHoldCount) ||
-				!Parse(head[6], tier) || (tier != static_cast<int>(Tier::Stall) && tier != static_cast<int>(Tier::Storefront)) ||
+				!Parse(head[6], tier) || (tier != static_cast<int>(Tier::Stall) && tier != static_cast<int>(Tier::Storefront) && tier != static_cast<int>(Tier::ShopBuilding)) ||
 				!Parse(head[7], incoming.markupPercent) || !Parse(head[8], incoming.partyDiscount) ||
 				!Parse(head[10], incoming.position.x) || !Parse(head[11], incoming.position.y) ||
 				!Parse(head[12], incoming.position.z) || !Parse(head[13], incoming.angle) ||
@@ -286,6 +294,21 @@ namespace ECO::Coop
 			for (std::size_t i = 1; i < lines.size(); ++i) {
 				const auto f = Split(lines[i], '\t');
 				Listing listing;
+				if (f.size() == 2 && f[0] == "H" && f[1] == "1" && incoming.tier != Tier::Stall) {
+					incoming.walkIn = true;
+					continue;
+				}
+				if (f.size() == 5 && f[0] == "J") {
+					unsigned goal{}, goods{};
+					Contracts::Notice notice;
+					if (Parse(f[1], goal) && goal <= 2 && Parse(f[2], goods) && goods < kCategoryCount &&
+						Parse(f[3], notice.target) && Parse(f[4], notice.progress)) {
+						notice.goal = static_cast<Contracts::Goal>(goal);
+						notice.goods = static_cast<Category>(goods);
+						if (notice.Valid()) incoming.notice = notice;
+					}
+					continue;
+				}
 				if (f.size() == 4 && f[0] == "I" && Parse(f[1], listing.count) && Parse(f[2], listing.price) && listing.count > 0 && listing.price > 0) {
 					listing.key = ItemCodec::Canonical(f[3]);
 					if (!listing.key.empty()) incoming.stock.push_back(std::move(listing));
@@ -357,7 +380,7 @@ namespace ECO::Coop
 					if (receipt.accepted > 0) {
 						const auto gold = item->price * receipt.accepted;
 						Simulation::RecordSale(*shop, gold, Simulation::CurrentHour(), std::format("{} bought {}", buyer, ItemCodec::DisplayName(key)));
-						if (const auto category = Categorize(ItemCodec::DecodeBase(key))) Simulation::RecordMarketSale(*shop, *category, receipt.accepted);
+						if (const auto category = Categorize(ItemCodec::DecodeBase(key))) Simulation::RecordMarketSale(*shop, *category, receipt.accepted, gold, Simulation::CurrentHour());
 						Notify(std::format("{} bought {} item(s) for {} gold", buyer, receipt.accepted, GoldText(gold)));
 					}
 				}
@@ -446,10 +469,12 @@ namespace ECO::Coop
 		void SpawnCounters()
 		{
 			auto* player = RE::PlayerCharacter::GetSingleton();
-			auto* base = Shops::RemoteStallBase();
-			if (!player || !base) return;
+			if (!player) return;
 			for (auto& shop : State::Get().remoteShops) {
 				if (!shop.trusted || !Near(shop, kSpawnDistance)) continue;
+				auto* base = shop.tier != Tier::Stall && !shop.walkIn ?
+					Shops::RemoteStallBase() : Shops::CounterBase(shop.tier, true);
+				if (!base) continue;
 				auto* existing = shop.counterRef ? RE::TESForm::LookupByID<RE::TESObjectREFR>(shop.counterRef) : nullptr;
 				if (existing && existing->GetBaseObject() == base && SameLocation(shop, existing) &&
 					!State::Get().ShopForCounter(shop.counterRef)) continue;
@@ -659,12 +684,12 @@ namespace ECO::Coop
 		return ids;
 	}
 
-	bool PositionOccupied(const RE::TESObjectREFR* context, const RE::NiPoint3& position)
+	bool PositionOccupied(const RE::TESObjectREFR* context, const RE::NiPoint3& position, float radius)
 	{
 		if (!Net::IsConnected()) return false;
 		const auto world = WorldID(context);
 		for (const auto& shop : State::Get().remoteShops) {
-			if (shop.trusted && shop.world == world && shop.position.GetDistance(position) < 280.0f) return true;
+			if (shop.trusted && shop.world == world && shop.position.GetDistance(position) < radius + Merchant::Radius(shop.tier == Tier::Stall)) return true;
 		}
 		return false;
 	}

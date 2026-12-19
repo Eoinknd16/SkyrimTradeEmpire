@@ -8,7 +8,7 @@ namespace ECO::Serialization
 	{
 		constexpr std::uint32_t kUniqueID = 'ECON';
 		constexpr std::uint32_t kRecordState = 'ESTA';
-		constexpr std::uint32_t kStateVersion = 6;  // 2: shop uid + party discount, party shops, purchases; 3: trade licenses; 4: regional supply; 5: authenticated shops and receipts
+		constexpr std::uint32_t kStateVersion = 9;  // 2: shop uid + party discount, party shops, purchases; 3: trade licenses; 4: regional supply; 5: authenticated shops and receipts
 
 		template <class T>
 		bool Write(SKSE::SerializationInterface* a_intfc, const T& a_value)
@@ -153,6 +153,35 @@ namespace ECO::Serialization
 			Write(a_intfc,state.extraDays);
 			Write(a_intfc,static_cast<std::uint8_t>(state.bypassStorefront));
 			for (auto& shop : state.shops) Write(a_intfc,static_cast<std::uint8_t>(shop.type));
+			// v7 appends property records in the same order as the shop vector.
+			Write(a_intfc, static_cast<std::uint8_t>(state.bypassDeed));
+			Write(a_intfc, state.guideCity);
+			Write(a_intfc, state.advice);
+			for (const auto& shop : state.shops) {
+				Write(a_intfc, shop.property.flags);
+				Write(a_intfc, shop.property.lastSales);
+				Write(a_intfc, shop.property.lastCharges);
+			}
+			Write(a_intfc, state.trip.due);
+			Write(a_intfc, state.trip.destination);
+			Write(a_intfc, state.trip.goods);
+			Write(a_intfc, state.trip.cost);
+			Write(a_intfc, state.trip.payout);
+			Write(a_intfc, state.trip.guarded);
+			Write(a_intfc, state.trip.completed);
+			Write(a_intfc, state.trip.profit);
+			for (const auto& town : state.towns) Write(a_intfc, town.prosperity);
+			for (const auto& stake : state.stakes) {
+				Write(a_intfc, stake.due);
+				Write(a_intfc, stake.balance);
+				Write(a_intfc, stake.last);
+			}
+			for (const auto& shop : state.shops) {
+				if (!Contracts::Job::Fields(shop.job, [a_intfc](const auto& field) { return Write(a_intfc, field); })) {
+					SKSE::log::error("Could not save merchant contracts");
+					return;
+				}
+			}
 			SKSE::log::info("Saved {} shop(s), {} party shop(s), {} pending purchase(s)", state.shops.size(), state.remoteShops.size(), state.pending.size());
 		}
 
@@ -324,6 +353,42 @@ namespace ECO::Serialization
 					std::uint8_t type{};
 					if (!Read(a_intfc,type) || type>=Trader::names.size()) return false;
 					shop.type=static_cast<Trader::Type>(type);
+				}
+			}
+			if (a_version >= 7) {
+				std::uint8_t bypass{};
+				if (!Read(a_intfc, bypass) || bypass > 1) return false;
+				state.bypassDeed = bypass != 0;
+				if (!Read(a_intfc, state.guideCity) || (state.guideCity >= 5 && state.guideCity != 255) ||
+					!Read(a_intfc, state.advice) || state.advice > 3) return false;
+				for (auto& shop : state.shops) {
+					auto& p = shop.property;
+					if (!Read(a_intfc, p.flags) || !Read(a_intfc, p.lastSales) ||
+						!Read(a_intfc, p.lastCharges) || !p.Valid()) return false;
+				}
+			}
+			if (a_version >= 8) {
+				auto& trip = state.trip;
+				if (!Read(a_intfc, trip.due) ||
+					!Read(a_intfc, trip.destination) ||
+					!Read(a_intfc, trip.goods) ||
+					!Read(a_intfc, trip.cost) ||
+					!Read(a_intfc, trip.payout) ||
+					!Read(a_intfc, trip.guarded) ||
+					!Read(a_intfc, trip.completed) ||
+					!Read(a_intfc, trip.profit) || !trip.Valid()) return false;
+			}
+			if (a_version >= 9) {
+				for (auto& town : state.towns) {
+					if (!Read(a_intfc, town.prosperity) || !town.Valid()) return false;
+				}
+				for (auto& stake : state.stakes) {
+					if (!Read(a_intfc, stake.due) || !Read(a_intfc, stake.balance) ||
+						!Read(a_intfc, stake.last) || !stake.Valid()) return false;
+				}
+				for (auto& shop : state.shops) {
+					if (!Contracts::Job::Fields(shop.job, [a_intfc](auto& field) { return Read(a_intfc, field); }) ||
+						!shop.job.Valid()) return false;
 				}
 			}
 			return true;
