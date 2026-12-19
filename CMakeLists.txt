@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.25)
 
 project(
 	TradeEmpire
-	VERSION 0.4.1
+	VERSION 0.5.0
 	LANGUAGES CXX
 )
 

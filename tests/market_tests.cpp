@@ -1,4 +1,5 @@
 #include "Market.h"
+#include "Trader.h"
 #include "CoopRules.h"
 
 #include <cstdlib>
@@ -21,6 +22,20 @@ namespace
 int main()
 {
 	using namespace ECO;
+	Check(Trader::Eligible(250,2500,30,7),"trader milestones");
+	Check(!Trader::Eligible(249,2500,30,7) && !Trader::Eligible(250,2499,30,7) &&
+		!Trader::Eligible(250,2500,29,7) && !Trader::Eligible(250,2500,30,6),"each milestone required");
+	Check(Trader::Valid(0,250) && Trader::Valid(0,0) && !Trader::Valid(0,2.5f),"xp commands");
+	Check(Trader::Valid(1,100) && !Trader::Valid(1,101) && !Trader::Valid(1,-2),"reputation bounds");
+	Check(Trader::Valid(2,30) && !Trader::Valid(2,31) && !Trader::Valid(2,0),"day bounds");
+	Check(Trader::Valid(3,2) && !Trader::Valid(3,3),"implemented tiers");
+	constexpr Category examples[]={Category::Misc,Category::Armour,Category::Ingredients,Category::Magic,
+		Category::Jewellery,Category::Arrows,Category::Clothing,Category::Food};
+	for (unsigned i=0;i<Trader::names.size();++i) {
+		const auto type=static_cast<Trader::Type>(i);
+		Check(Trader::Accepts(type,examples[i],500) && !Trader::Accepts(type,examples[i],501),"specialty and price cap");
+		Check(!Trader::Accepts(type,examples[(i+2)%8],500),"wrong specialty");
+	}
 	using C = Category;
 	using H = Hold;
 	Market::State market;

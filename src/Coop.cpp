@@ -131,7 +131,7 @@ namespace ECO::Coop
 					continue;
 				}
 				const auto category = Categorize(object);
-				if (!category) {
+				if (!category || Shops::RejectReason(a_shop,*entry)) {
 					continue;
 				}
 				const auto price = PartyPrice(a_shop, *category, std::max(0, entry->GetValue()));
@@ -258,7 +258,7 @@ namespace ECO::Coop
 			int hold{}, tier{};
 			if (!Parse(head[1], incoming.uid) || !incoming.uid || !Parse(head[2], incoming.rev) ||
 				!Parse(head[5], hold) || hold < 0 || hold >= static_cast<int>(kHoldCount) ||
-				!Parse(head[6], tier) || tier != static_cast<int>(Tier::Stall) ||
+				!Parse(head[6], tier) || (tier != static_cast<int>(Tier::Stall) && tier != static_cast<int>(Tier::Storefront)) ||
 				!Parse(head[7], incoming.markupPercent) || !Parse(head[8], incoming.partyDiscount) ||
 				!Parse(head[10], incoming.position.x) || !Parse(head[11], incoming.position.y) ||
 				!Parse(head[12], incoming.position.z) || !Parse(head[13], incoming.angle) ||

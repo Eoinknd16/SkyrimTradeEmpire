@@ -153,8 +153,20 @@ def storage_cell_tree():
     return typed_group(b"CELL", 0, [block])
 
 
+COMMANDS = ("TE_SetXP", "TE_SetRep", "TE_AdvanceDays", "TE_UnlockTier")
+
+
+def command_globals():
+    return group("GLOB", [
+        record("GLOB", (SELF_INDEX << 24) | (0x821 + index),
+               subrecord("EDID", zstring(name)) + subrecord("FNAM", b"f") +
+               subrecord("FLTV", struct.pack("<f", -1.0)))
+        for index, name in enumerate(COMMANDS)
+    ])
+
+
 def header(num_records):
-    next_id = MIRROR_CHEST_REF + 1
+    next_id = MIRROR_CHEST_REF + 1 + len(COMMANDS)
     payload = subrecord("HEDR", struct.pack("<fII", 1.71, num_records, next_id))
     payload += subrecord("CNAM", zstring("Eoinknd16"))
     payload += subrecord("SNAM", zstring("Player shops and a living economy"))
@@ -173,7 +185,7 @@ def build():
     # Records (ACTI, CONT, QUST, CELL, stock chests, browse chest) + groups (4 top-level + block, sub-block,
     # cell children, persistent children).
     num_records = 5 + STOCK_SLOTS + 1 + 4 + 4
-    return header(num_records) + activators + containers + quests + cells
+    return header(num_records + len(COMMANDS) + 1) + command_globals() + activators + containers + quests + cells
 
 
 if __name__ == "__main__":

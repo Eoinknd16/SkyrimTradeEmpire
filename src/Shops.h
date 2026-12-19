@@ -40,7 +40,8 @@ namespace ECO::Shops
 	void RemoveFromStock(const Shop& a_shop, RE::TESBoundObject* a_object, std::int32_t a_count);
 
 	// Player actions (game thread). Each one shows its own messages.
-	void SetUpStall(Hold a_hold);
+	void SetUpStall(Hold a_hold, std::optional<Trader::Type> type=std::nullopt);
+	std::string LeaseRequirements(bool& ready);
 	void BuyLicense(Hold a_hold);
 	void OpenStock(std::uint32_t a_shopId);
 	bool StockEditing(std::uint32_t id);
