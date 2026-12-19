@@ -8,7 +8,7 @@ namespace ECO::Serialization
 	{
 		constexpr std::uint32_t kUniqueID = 'ECON';
 		constexpr std::uint32_t kRecordState = 'ESTA';
-		constexpr std::uint32_t kStateVersion = 8;  // 2: shop uid + party discount, party shops, purchases; 3: trade licenses; 4: regional supply; 5: authenticated shops and receipts
+		constexpr std::uint32_t kStateVersion = 9;  // 2: shop uid + party discount, party shops, purchases; 3: trade licenses; 4: regional supply; 5: authenticated shops and receipts
 
 		template <class T>
 		bool Write(SKSE::SerializationInterface* a_intfc, const T& a_value)
@@ -170,6 +170,18 @@ namespace ECO::Serialization
 			Write(a_intfc, state.trip.guarded);
 			Write(a_intfc, state.trip.completed);
 			Write(a_intfc, state.trip.profit);
+			for (const auto& town : state.towns) Write(a_intfc, town.prosperity);
+			for (const auto& stake : state.stakes) {
+				Write(a_intfc, stake.due);
+				Write(a_intfc, stake.balance);
+				Write(a_intfc, stake.last);
+			}
+			for (const auto& shop : state.shops) {
+				if (!Contracts::Job::Fields(shop.job, [a_intfc](const auto& field) { return Write(a_intfc, field); })) {
+					SKSE::log::error("Could not save merchant contracts");
+					return;
+				}
+			}
 			SKSE::log::info("Saved {} shop(s), {} party shop(s), {} pending purchase(s)", state.shops.size(), state.remoteShops.size(), state.pending.size());
 		}
 
@@ -365,6 +377,19 @@ namespace ECO::Serialization
 					!Read(a_intfc, trip.guarded) ||
 					!Read(a_intfc, trip.completed) ||
 					!Read(a_intfc, trip.profit) || !trip.Valid()) return false;
+			}
+			if (a_version >= 9) {
+				for (auto& town : state.towns) {
+					if (!Read(a_intfc, town.prosperity) || !town.Valid()) return false;
+				}
+				for (auto& stake : state.stakes) {
+					if (!Read(a_intfc, stake.due) || !Read(a_intfc, stake.balance) ||
+						!Read(a_intfc, stake.last) || !stake.Valid()) return false;
+				}
+				for (auto& shop : state.shops) {
+					if (!Contracts::Job::Fields(shop.job, [a_intfc](auto& field) { return Read(a_intfc, field); }) ||
+						!shop.job.Valid()) return false;
+				}
 			}
 			return true;
 		}

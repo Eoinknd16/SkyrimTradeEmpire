@@ -11,6 +11,7 @@ namespace ECO::Simulation
 	// Call regularly on the game thread. Runs every game hour that has passed since the last
 	// call, including hours skipped by sleeping, waiting and fast travel.
 	void Tick();
+	int EstimateDividend(unsigned index, std::uint32_t hour);
 
 	// Call after a save loads or a new game starts.
 	void OnGameReady();
@@ -20,7 +21,8 @@ namespace ECO::Simulation
 
 	// A completed (not merely quoted) sale puts goods into its hold. The
 	// owner is the only one who records this for a co-op sale.
-	void RecordMarketSale(const Shop& a_shop, Category a_category, std::int32_t a_count);
+	void RecordMarketSale(Shop& a_shop, Category a_category, std::int32_t a_count,
+		std::int32_t gold, std::uint32_t hour);
 
 	// Pauses the clock while a save is loading.
 	void SetInGame(bool a_inGame);

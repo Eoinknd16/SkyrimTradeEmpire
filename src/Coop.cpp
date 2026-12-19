@@ -191,6 +191,11 @@ namespace ECO::Coop
 			std::string payload = std::format("SHOP\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{:.1f}\t{:.1f}\t{:.1f}\t{:.4f}\n",
 				a_shop.uid, rev, Clean(Net::ConfirmedOwnName()), Clean(ShopTitle(a_shop)), static_cast<int>(a_shop.hold),
 				static_cast<int>(a_shop.tier), a_shop.markupPercent, a_shop.partyDiscount, world, pos.x, pos.y, pos.z, counter->GetAngleZ());
+			// Optional display-only line. Older clients skip unrecognised listing types.
+			if (a_shop.job.due > Simulation::CurrentHour()) {
+				const auto n = a_shop.job.Status();
+				payload += std::format("J\t{}\t{}\t{}\t{}\n", static_cast<int>(n.goal), static_cast<int>(n.goods), n.target, n.progress);
+			}
 			for (const auto& listing : BuildListing(a_shop)) {
 				const auto line = std::format("I\t{}\t{}\t{}\n", listing.count, listing.price, Clean(listing.key));
 				if (payload.size() + line.size() > STRPM::kMaxPayloadBytes - 64) {
@@ -286,6 +291,17 @@ namespace ECO::Coop
 			for (std::size_t i = 1; i < lines.size(); ++i) {
 				const auto f = Split(lines[i], '\t');
 				Listing listing;
+				if (f.size() == 5 && f[0] == "J") {
+					unsigned goal{}, goods{};
+					Contracts::Notice notice;
+					if (Parse(f[1], goal) && goal <= 2 && Parse(f[2], goods) && goods < kCategoryCount &&
+						Parse(f[3], notice.target) && Parse(f[4], notice.progress)) {
+						notice.goal = static_cast<Contracts::Goal>(goal);
+						notice.goods = static_cast<Category>(goods);
+						if (notice.Valid()) incoming.notice = notice;
+					}
+					continue;
+				}
 				if (f.size() == 4 && f[0] == "I" && Parse(f[1], listing.count) && Parse(f[2], listing.price) && listing.count > 0 && listing.price > 0) {
 					listing.key = ItemCodec::Canonical(f[3]);
 					if (!listing.key.empty()) incoming.stock.push_back(std::move(listing));
@@ -357,7 +373,7 @@ namespace ECO::Coop
 					if (receipt.accepted > 0) {
 						const auto gold = item->price * receipt.accepted;
 						Simulation::RecordSale(*shop, gold, Simulation::CurrentHour(), std::format("{} bought {}", buyer, ItemCodec::DisplayName(key)));
-						if (const auto category = Categorize(ItemCodec::DecodeBase(key))) Simulation::RecordMarketSale(*shop, *category, receipt.accepted);
+						if (const auto category = Categorize(ItemCodec::DecodeBase(key))) Simulation::RecordMarketSale(*shop, *category, receipt.accepted, gold, Simulation::CurrentHour());
 						Notify(std::format("{} bought {} item(s) for {} gold", buyer, receipt.accepted, GoldText(gold)));
 					}
 				}

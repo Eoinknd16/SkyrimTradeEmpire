@@ -120,7 +120,10 @@ namespace ECO::Simulation
 				if (items.empty()) {
 					continue;
 				}
-				const double mean = CustomerPool(a_shop.hold, static_cast<Category>(c)) / kOpenHours * share * income;
+				const auto category = static_cast<Category>(c);
+				const auto featured = Contracts::Event(a_shop.hold, a_hour).Wants(category);
+				const auto demand = state.TownFor(a_shop.hold).Demand(featured);
+				const double mean = CustomerPool(a_shop.hold, category) / kOpenHours * share * income * demand / 100.0;
 				const std::uint64_t key = (static_cast<std::uint64_t>(a_shop.id) << 8) | c;
 				const int buyers = Poisson(mean, state.seed, a_hour, key);
 
@@ -161,7 +164,7 @@ namespace ECO::Simulation
 					a_shop.customersToday += 1;
 					const auto what = quantity > 1 ? std::format("{} x{}", name, quantity) : name;
 					RecordSale(a_shop, price, a_hour, std::format("Sold {}", what));
-					RecordMarketSale(a_shop, static_cast<Category>(c), quantity);
+					RecordMarketSale(a_shop, category, quantity, price, a_hour);
 					Coop::MarkDirty(a_shop.uid);
 					if (a_tending && Settings::Get().saleNotifications) {
 						Notify(std::format("Sold {} for {} gold", what, GoldText(price)));
@@ -257,10 +260,25 @@ namespace ECO::Simulation
 			const auto hourOfDay = a_hour % 24;
 			const auto day = a_hour / 24;
 			// Global per-save market tick, not once per shop (including days with no shops).
+			if (hourOfDay == 0) {
+				for (auto& town : state.towns) town.Midnight();
+			}
+			for (unsigned i = 0; i < state.stakes.size(); ++i) {
+				auto& stake = state.stakes[i];
+				if (!stake.due || a_hour < stake.due) continue;
+				if (stake.Credit(a_hour, EstimateDividend(i, a_hour))) {
+					state.AddLedger(a_hour, 0, 0, std::format("{} dividend available: {} gold", Contracts::industries[i].name, stake.last));
+				}
+			}
 			if (hourOfDay == 0 && state.market.Decay()) {
 				Coop::MarkMarketDirty();
 			}
 			for (auto& shop : state.shops) {
+				if (shop.job.Expire(a_hour)) {
+					state.AddLedger(a_hour, shop.id, 0, "Contract expired");
+					Coop::MarkDirty(shop.uid);
+					Notify(std::format("{} contract expired. New offers under F10.", ShopTitle(shop)));
+				}
 				if (hourOfDay == 0) {
 					NewDay(shop, day);
 					if (shop.tier != Tier::Stall ? (day>shop.openedDay && (day-shop.openedDay)%7==0) : day%7==0) {
@@ -286,6 +304,15 @@ namespace ECO::Simulation
 		}
 	}
 
+	int EstimateDividend(unsigned index, std::uint32_t hour)
+	{
+		if (index >= Contracts::industries.size()) return 0;
+		const auto hold = static_cast<Hold>(index);
+		const auto category = Contracts::industries[index].goods;
+		const auto rate = Settings::Get().regionalPrices ? Coop::MarketRate(hold, category) : Market::kNormal;
+		return Contracts::Dividend(rate, State::Get().TownFor(hold).prosperity, Contracts::Event(hold, hour).Wants(category));
+	}
+
 	void RecordSale(Shop& a_shop, std::int32_t a_gold, std::uint32_t a_hour, std::string a_ledgerText)
 	{
 		a_shop.till += a_gold;
@@ -300,9 +327,19 @@ namespace ECO::Simulation
 		State::Get().AddLedger(a_hour, a_shop.id, a_gold, std::move(a_ledgerText));
 	}
 
-	void RecordMarketSale(const Shop& a_shop, Category a_category, std::int32_t a_count)
+	void RecordMarketSale(Shop& a_shop, Category a_category, std::int32_t a_count, std::int32_t gold, std::uint32_t hour)
 	{
 		auto& state = State::Get();
+		const int reward = a_shop.job.Sale(hour, a_category, a_count, gold);
+		if (reward > 0) {
+			// A guild grant is separate from sales and therefore never feeds another contract.
+			a_shop.till += reward;
+			AddXP(reward);
+			AddReputation(a_shop, 2.0f);
+			state.TownFor(a_shop.hold).Success();
+			state.AddLedger(hour, a_shop.id, reward, "Merchant contract completed");
+			Notify(std::format("{} contract: +{} gold in till, +{} XP, +2 reputation.", ShopTitle(a_shop), reward, reward / 10));
+		}
 		if (a_count <= 0 || !Settings::Get().regionalPrices ||
 			!state.market.Trade(a_shop.hold, a_category, a_count)) {
 			return;

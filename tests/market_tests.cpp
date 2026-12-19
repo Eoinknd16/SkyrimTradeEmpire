@@ -1,3 +1,6 @@
+#include "Contracts.h"
+#include <cstring>
+#include <vector>
 #include "Caravan.h"
 #include "Market.h"
 #include "Trader.h"
@@ -19,10 +22,89 @@ namespace
 			std::exit(EXIT_FAILURE);
 		}
 	}
+	void TestGuild()
+	{
+		using namespace ECO;
+		using namespace ECO::Contracts;
+		for (unsigned h = 0; h < kHoldCount; ++h) {
+			auto hold = static_cast<Hold>(h);
+			std::array<bool, kCategoryCount> seen{};
+			for (unsigned period = 0; period < calendar.size(); ++period) {
+				const auto hour = duration * period;
+				auto event = Event(hold, hour);
+				Check(event.name == Event(hold, hour + 71).name && event.name != Event(hold, hour + 72).name, "event boundaries");
+				seen[static_cast<unsigned>(event.first)] = true;
+				seen[static_cast<unsigned>(event.second)] = true;
+				for (unsigned t = 0; t < Trader::names.size(); ++t) {
+					const auto type = static_cast<Trader::Type>(t);
+					const auto offers = Board(hold, hour, 1, type);
+					Check(Trader::Accepts(type, offers[0].goods, 10), "legal specialist offer");
+				}
+			}
+			Check(std::ranges::all_of(seen, [](bool value){return value;}), "calendar covers every category");
+		}
+		for (unsigned tier = 0; tier < 3; ++tier) {
+			for (auto o : Board(Hold::Whiterun, 0, tier, Trader::Type::General)) {
+				Job job;
+				Check(job.Start(o, 100) && !job.Start(o, 101), "single active contract");
+				Check(!job.Sale(99, o.goods, 1, 1) && job.progress == 0, "no retroactive credit");
+				if (o.goal == Goal::Featured)
+					Check(!job.Sale(110, Category::Food, 20, 200) && !job.progress, "wrong category");
+				Check(job.Sale(112, o.goods, 1, 2) == 0 && job.progress == (o.goal == Goal::Revenue ? 2 : 1), "partial sale");
+				std::vector<std::uint8_t> bytes;
+				const Job& saved = job;
+				Job::Fields(saved, [&](const auto& value) {
+					auto* begin = reinterpret_cast<const std::uint8_t*>(&value);
+					bytes.insert(bytes.end(), begin, begin + sizeof(value));
+					return true;
+				});
+				std::size_t offset = 0;
+				auto read = [&](auto& value) {
+					if (offset + sizeof(value) > bytes.size()) return false;
+					std::memcpy(&value, bytes.data()+offset, sizeof(value));
+					offset += sizeof(value);
+					return true;
+				};
+				Job restored;
+				Check(Job::Fields(restored,read) && offset == bytes.size() && restored.Valid() &&
+					restored.offer == o && restored.due == 172 && restored.progress == job.progress, "job round trip");
+				bytes.pop_back();
+				offset = 0;
+				Job truncated;
+				Check(!Job::Fields(truncated,read), "truncated job");
+				Check(restored.Sale(171, o.goods, 1000, 10000) == o.reward, "late sale succeeds");
+				Check(!restored.Sale(171, o.goods, 1000, 10000) && restored.bonuses == o.reward &&
+					restored.completed == 1 && restored.Valid(), "no duplicate award");
+				Check(!restored.Start(o,194) && restored.Start(o,195), "24h cooldown");
+				Check(!job.Sale(172, o.goods, 100, 10000) && job.Expire(172) && !job.Expire(173) &&
+					job.missed == 1 && job.Start(o,173), "expiry and retry");
+			}
+		}
+		Job bad;
+		Check(!bad.Start({Goal::Revenue,Category::Food,1,9999},100), "forged reward");
+		Check(!Notice{static_cast<Goal>(8),Category::Food,10,0}.Valid() &&
+			!Notice{Goal::Featured,Category::kCount,10,0}.Valid() &&
+			!Notice{Goal::Volume,Category::Food,10,10}.Valid(), "invalid party notice");
+		Town town;
+		for (int i=0;i<10;++i) town.Success();
+		Check(town.Valid() && town.Demand(true)==200 && town.Demand(false)==125, "prosperity cap");
+		for (int i=0;i<30;++i) town.Midnight();
+		Check(town.prosperity==0 && town.Demand(false)==100, "prosperity decay");
+		Stake stake;
+		Check(stake.Buy(22) && !stake.Buy(23) && stake.Valid(), "one stake per industry");
+		Check(!stake.Credit(189, 80) && stake.Credit(190, 80) && !stake.Credit(190, 80), "weekly accrual");
+		Check(stake.Collect(false)==80 && !stake.Collect(false), "no double withdrawal");
+		Check(stake.Credit(358, 90) && stake.Collect(true)==1890 && !stake.Collect(true) && stake.Valid(), "dividends at sale");
+		Check(stake.Buy(1000) && !stake.Credit(1001,90) && stake.Credit(2000,90) && stake.due>2000 &&
+			stake.balance==90, "catch-up with capped gap");
+		Check(Dividend(10000,0,false)==80 && Dividend(10000,25,true)==160 &&
+			Dividend(0,0,false)==0 && Dividend(20000,25,true)==240, "dividend rates");
+	}
 }
 
 int main()
 {
+	TestGuild();
 	using namespace ECO;
 	Check(Merchant::Radius(true)*2 == Merchant::Radius(false), "single-width starter placement");
 	Check(Caravan::Eligible(5000,true,0) && !Caravan::Eligible(4999,true,0) &&
