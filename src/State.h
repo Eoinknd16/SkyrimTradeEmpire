@@ -54,6 +54,7 @@ namespace ECO
 	// A party member's shop, copied into this save so it can be browsed (even while they're offline).
 	struct RemoteShop
 	{
+		bool walkIn{};
 		Contracts::Notice notice;  // display only, refreshed by the owner
 		std::uint64_t        uid{ 0 };
 		std::uint64_t        rev{ 0 };            // owner's revision: newer listings replace older ones

@@ -23,7 +23,12 @@ def test_charter():
     entries = list(records(make_esp.build()))
     assert struct.unpack_from("<II", entries[0][2], 10) == (len(entries)-1, 0x826)
     counters = {fid: data for sig, fid, data in entries if sig == b"ACTI"}
-    assert len(counters) == 4
+    assert len(counters) == 6
+    for local in (0x807, 0x808):
+        assert b"TradeEmpire\\Hall.nif" in counters[0x1000000 | local]
+    mesh = (Path(__file__).resolve().parents[1] / "package/Meshes/TradeEmpire/Hall.nif").read_bytes()
+    assert mesh.startswith(b"Gamebryo File Format") and b"bhkListShape" in mesh
+    assert b"bhkConvexVerticesShape" in mesh and b"BSTriShape" in mesh
     for local in (0x801, 0x804, 0x805, 0x806):
         record = counters[0x1000000 | local]
         width = 64 if local >= 0x805 else 128

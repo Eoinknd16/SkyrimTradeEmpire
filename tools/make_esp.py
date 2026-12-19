@@ -124,6 +124,15 @@ def stall_base(remote=False, cart=False):
     ]))
 
 
+def hall(remote):
+    return record("ACTI", (SELF_INDEX << 24) | (0x808 if remote else 0x807), b"".join([
+        subrecord("EDID", zstring("TE_PartyHall" if remote else "TE_MerchantHall")),
+        subrecord("OBND", struct.pack("<6h", -183, -182, -34, 183, 182, 306)),
+        subrecord("FULL", zstring("Party Shop" if remote else "Merchant Shop")),
+        subrecord("MODL", zstring(r"TradeEmpire\Hall.nif")),
+    ]))
+
+
 def chest_base():
     return record("CONT", CHEST_BASE_ID, b"".join([
         subrecord("EDID", zstring(PLUGIN_NAME + "_StockChest")),
@@ -173,10 +182,10 @@ def command_globals():
 
 GUIDE = [
     (10, "Speak to the steward about a trade license (1,000 gold)", True),
-    (20, "Open a market stall outdoors through F10 > My stall (300 gold)", False),
+    (20, "Choose a market pitch through F10 > My stall (300 gold)", False),
     (30, "Run the stall for 7 days, sell 2,500 gold and reach 250 XP and Speech 30", True),
     (40, "Speak to the steward about a storefront lease", True),
-    (50, "Choose an outdoor site and rent a storefront through F10 (2,000 gold)", False),
+    (50, "Rent a shop on a market plot through F10 (2,000 gold)", False),
     (60, "Reach 1,500 XP, 5,000 storefront sales and 40 reputation. Clear debts", True),
     (70, "Speak to the steward about buying your shop", True),
     (80, "Buy the deed at your rented counter (10,000 gold)", True),
@@ -220,13 +229,13 @@ def header(num_records):
 
 def build():
     # Top-level groups in the game's usual order: ACTI, CONT, QUST, CELL.
-    activators = group("ACTI", [stall_base(remote, cart) for cart in (False, True) for remote in (False, True)])
+    activators = group("ACTI", [stall_base(remote, cart) for cart in (False, True) for remote in (False, True)] + [hall(False), hall(True)])
     containers = group("CONT", [chest_base()])
     quests = group("QUST", [quest(), merchant_quest()])
     cells = storage_cell_tree()
     # Records (ACTI, CONT, QUST, CELL, stock chests, browse chest) + groups (4 top-level + block, sub-block,
     # cell children, persistent children).
-    num_records = 7 + STOCK_SLOTS + 1 + 4 + 4
+    num_records = 9 + STOCK_SLOTS + 1 + 4 + 4
     return header(num_records + len(COMMANDS) + 2) + command_globals() + activators + containers + quests + cells
 
 
@@ -234,3 +243,5 @@ if __name__ == "__main__":
     os.makedirs(os.path.dirname(os.path.abspath(sys.argv[1])), exist_ok=True)
     with open(sys.argv[1], "wb") as f:
         f.write(build())
+    from shop_textures import generate
+    generate(os.path.join(os.path.dirname(sys.argv[1]), "Textures", "TradeEmpire"))

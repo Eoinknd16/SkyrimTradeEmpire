@@ -381,7 +381,7 @@ namespace ECO::Menus
 			const auto uid = shop->uid;
 			if (shop->tier == Tier::Storefront) {
 				if (state.OwnedShop()) { Notify("You already own a shop."); return; }
-				auto body = std::format("Buy this counter permanently?\nXP {}/1500   Sales {}/5000\nReputation {}/40   Debt {}\nGold {}/10000\nKeep this site and stock. All categories, no rent, 30 customers a day. Taxes continue. No resale.",
+				auto body = std::format("Buy this shop permanently?\nXP {}/1500   Sales {}/5000\nReputation {}/40   Debt {}\nGold {}/10000\nKeep this site and stock. All categories, no rent, 30 customers a day. Taxes continue. No resale.",
 					state.xp, shop->lifetimeSales, static_cast<int>(shop->reputation), shop->debt, Shops::PlayerGold());
 				if (state.bypassDeed) body += "\nDeveloper milestone override active.";
 				if (!Shops::CanPurchase(*shop)) {
@@ -451,6 +451,61 @@ namespace ECO::Menus
 			});
 		}
 
+		void ChooseSite(Hold hold, Tier tier, std::optional<Trader::Type> type, std::uint64_t uid = 0, unsigned page = 0)
+		{
+			const auto city = static_cast<unsigned>(hold);
+			if (city >= Sites::markets.size()) return;
+			const auto& landmarks = Sites::markets[city];
+			const auto sites = Shops::AvailableSites(hold,tier);
+			auto body = std::format("{} market - {}\nNear {} or {}. Left and right face out from the landmark.\n",
+				CityName(hold), tier == Tier::Stall ? "stall" : "walk-in shop", landmarks[0].name, landmarks[1].name);
+			if (sites.empty()) {
+				body += "No clear plot here. Go outdoors near a listed market entrance and stand away from the plots. No gold taken.";
+				Show(body, {"Close"}, [](std::uint8_t){});
+				return;
+			}
+			const unsigned first = page*4 < sites.size() ? page*4 : 0;
+			const unsigned last = std::min(first+4u, static_cast<unsigned>(sites.size()));
+			body += uid ? "Move free of charge. Stock, contracts and till carry over." :
+				std::format("Choose a surveyed site for {} gold.", tier == Tier::Stall ? Shops::kStallPermit : 2000);
+			std::vector<std::string> buttons;
+			for (unsigned i = first; i < last; ++i) {
+				const auto& site = sites[i];
+				buttons.push_back(std::format("{} - {}", landmarks[site.anchor].name, Sites::plots[site.plot].name));
+			}
+			const bool more = sites.size() > 4;
+			if (more) buttons.emplace_back(last < sites.size() ? "More sites" : "First sites");
+			buttons.emplace_back("Cancel");
+			Show(body, buttons, [sites, hold, tier, type, uid, first, last, more](std::uint8_t n) {
+				const auto index = first+n;
+				if (index == last && more) {
+					ChooseSite(hold,tier,type,uid,last < sites.size() ? last/4 : 0);
+					return;
+				}
+				if (index >= last) return;
+				const auto site = sites[index];
+				auto* player = RE::PlayerCharacter::GetSingleton();
+				if (!player) return;
+				const auto delta = site.position - player->GetPosition();
+				auto message = std::format("{} - {}\n{} units {} and {} units {} from you.\n{}",
+					Sites::markets[static_cast<unsigned>(hold)][site.anchor].name, Sites::plots[site.plot].name,
+					static_cast<int>(std::abs(delta.x)), delta.x >= 0 ? "east" : "west",
+					static_cast<int>(std::abs(delta.y)), delta.y >= 0 ? "north" : "south",
+					uid ? "Replace the old site?" : "Confirm this location?");
+				Show(message, {"Confirm", "Cancel"}, [hold, type, uid, site](std::uint8_t answer) {
+					if (answer) return;
+					if (uid) Shops::RestoreStall(uid, site);
+					else Shops::SetUpStall(hold, type, site);
+				});
+			});
+		}
+
+		void MoveBusiness(std::uint32_t id)
+		{
+			auto* shop = State::Get().FindShop(id);
+			if (shop) ChooseSite(shop->hold, shop->tier, shop->type, shop->uid);
+		}
+
 		// Your business from the hotkey when away, including a safe missing-stall repair.
 		void ShowRemote(const Shop& a_shop)
 		{
@@ -458,15 +513,16 @@ namespace ECO::Menus
 			std::string body = ShopSummary(a_shop);
 			if (!Shops::Counter(a_shop)) {
 				body += "\n\nYour counter reference is missing. Restore it outdoors in the original city; stock and money are preserved.";
-				Show(body, { "Restore counter", "Sales ledger", "Close" }, [id](std::uint8_t button) {
-					if (button == 0) Shops::RestoreStall(id);
+				Show(body, { "Choose site", "Sales ledger", "Close" }, [id](std::uint8_t button) {
+					if (button == 0) MoveBusiness(id);
 					else if (button == 1) ShowLedger(id, false);
 				});
 			} else {
-				body += "\n\nGo to your counter to stock it, change prices or collect the till.";
-				Show(body, { "Sales ledger", "Market report", "Close" }, [id](std::uint8_t button) {
+				body += "\n\nVisit the stall or go inside your shop. Step outside before moving a building.";
+				Show(body, { "Sales ledger", "Market report", "Choose site", "Close" }, [id](std::uint8_t button) {
 					if (button == 0) ShowLedger(id, false);
 					else if (button == 1) ShowMarketHolds();
+					else if (button == 2) MoveBusiness(id);
 				});
 			}
 		}
@@ -572,7 +628,7 @@ namespace ECO::Menus
 			const auto& seller = LicenseSellerFor(a_hold);
 			if (Settings::Get().licenseFromMenu || seller.names[0].empty()) {
 				const std::string body = std::format(
-					"To trade in {} you need a trade license. It costs {} gold and lets you run shops anywhere in the hold.",
+					"To trade in {} you need a trade license. It costs {} gold and lets you run shops on approved market sites.",
 					HoldName(a_hold), GoldText(Shops::kLicenseCost));
 				Show(body, { std::format("Buy license ({} gold)", GoldText(Shops::kLicenseCost)), "Market report", "Cancel" }, [a_hold](std::uint8_t a_button) {
 					if (a_button == 0) {
@@ -608,12 +664,12 @@ namespace ECO::Menus
 				"Set up a market stall in {}?\n\n"
 				"Permit: {} gold, then {} gold a week plus tax on what you sell.\n"
 				"A stall sells anything worth up to {} gold that isn't enchanted.\n"
-				"It's placed in front of you.\n\n"
+				"Choose an available site in the market.\n\n"
 				"{}",
 				CityName(a_hold), Shops::kStallPermit, Shops::kStallWeeklyFee, Shops::kStallValueCap, RankLine());
 			Show(body, { std::format("Set up stall ({} gold)", Shops::kStallPermit), "Market report", "Cancel" }, [a_hold](std::uint8_t a_button) {
 				if (a_button == 0) {
-					Shops::SetUpStall(a_hold);
+					ChooseSite(a_hold, Tier::Stall, std::nullopt);
 				} else if (a_button == 1) {
 					ShowMarketHolds();
 				}
@@ -627,6 +683,16 @@ namespace ECO::Menus
 		if (!shop) {
 			return;
 		}
+		auto* counter = Shops::Counter(*shop);
+		if (counter && shop->tier != Tier::Stall && counter->GetBaseObject() == Shops::StallBase()) {
+			Show("Your old outdoor counter can be moved to a walk-in shop for free. Visit the market in " +
+				std::string(CityName(shop->hold)) + " and choose a site.", {"Choose site", "Sales ledger", "Close"},
+				[a_shopId](std::uint8_t n) {
+					if (!n) MoveBusiness(a_shopId);
+					else if (n == 1) ShowLedger(a_shopId, false);
+				});
+			return;
+		}
 		if (!Shops::IsTending(*shop)) {
 			ShowRemote(*shop);
 			return;
@@ -634,6 +700,7 @@ namespace ECO::Menus
 		std::vector<std::string> options{ "Stock", "Collect till", "Prices", "Sales ledger",
 			shop->tier == Tier::ShopBuilding ? "Improvements" : (shop->tier == Tier::Storefront ? "End lease" : "Pack up stall"), "Market report" };
 		if (shop->tier == Tier::Storefront && !State::Get().OwnedShop()) options.emplace_back("Buy shop");
+		if (shop->tier == Tier::Stall) options.emplace_back("Choose site");
 		options.emplace_back("Close");
 		Show(ShopSummary(*shop), options,
 			[a_shopId](std::uint8_t a_button) {
@@ -658,6 +725,7 @@ namespace ECO::Menus
 				case 6:
 					if (auto* current = State::Get().FindShop(a_shopId); current && current->tier == Tier::Storefront && !State::Get().OwnedShop())
 						PropertyMenu(a_shopId);
+					else if (current && current->tier == Tier::Stall) MoveBusiness(a_shopId);
 					break;
 				case 5:
 					ShowMarketHolds();
@@ -671,7 +739,7 @@ namespace ECO::Menus
 	void OfferLicense(Hold a_hold, const std::string& a_seller)
 	{
 		const std::string body = std::format(
-			"{}: \"So you want to trade in {}? A license costs {} gold. It lets you run shops anywhere in the hold.\"",
+			"{}: \"So you want to trade in {}? A license costs {} gold. It lets you run shops on approved market sites.\"",
 			a_seller, HoldName(a_hold), GoldText(Shops::kLicenseCost));
 		Show(body, { std::format("Buy license ({} gold)", GoldText(Shops::kLicenseCost)), "Not now" }, [a_hold](std::uint8_t a_button) {
 			if (a_button == 0) {
@@ -720,9 +788,9 @@ namespace ECO::Menus
 				"Weapons, armour, ores and ingots","Potions, poisons and ingredients",
 				"Magic items, books and jewellery","Jewellery, ores and ingots",
 				"Weapons, arrows and hides","Clothing and hides","Food and drink"};
-			Show(std::format("Rent a {} counter in {}?\n{}\n40 distinct goods, 500 gold each max. Up to 15 customers a day.\nThe counter appears ahead of you. Weekly rent 100 gold plus tax.",
+			Show(std::format("Rent a {} shop in {}?\n{}\n40 distinct goods, 500 gold each max. Up to 15 customers a day.\nChoose a fixed market site. Weekly rent 100 gold plus tax.",
 				Trader::names[n],CityName(city),goods[n]),{"Rent (2000 gold)","Cancel"},[city,n](std::uint8_t button){
-					if (button==0) Shops::SetUpStall(city,static_cast<Trader::Type>(n));
+					if (button==0) ChooseSite(city,Tier::Storefront,static_cast<Trader::Type>(n));
 				});
 		});
 	}
@@ -732,7 +800,7 @@ namespace ECO::Menus
 		const auto step = Shops::GuideStep();
 		if ((step != 40 && step != 70) || Shops::GuideCity() != static_cast<unsigned>(city)) return;
 		Show(step == 40 ?
-			"Your stall has earned a place in our market. Take 2,000 gold outdoors, find a clear spot and choose Rent storefront under F10. Your specialty determines what you can sell." :
+			"Your stall has earned a place in our market. Take 2,000 gold outdoors, go to the market and choose Rent storefront under F10. Your specialty determines what you can sell." :
 			"Your lease can become a permanent deed. Bring 10,000 gold to your rented counter and choose Buy shop. The city still collects tax.",
 			{"Accept papers", "Later"}, [city, step](std::uint8_t n) {
 				if (!n && Shops::GuideStep() == step && Shops::GuideCity() == static_cast<unsigned>(city))
@@ -766,9 +834,9 @@ namespace ECO::Menus
 			body += std::format("Talk to {} in {} and end the conversation. ", seller.names[0], seller.place);
 			body += step == 10 ? "License: 1,000 gold." : (step == 40 ? "Ask about a lease." : "Ask about ownership.");
 			body += "\nMissing steward? Enable menu licenses in MCM.";
-		} else if (step == 20) body += "Stand outdoors in the city. Choose My stall under F10. Permit: 300 gold.";
+		} else if (step == 20) body += "Go to the market square. Choose My stall under F10. Permit: 300 gold.";
 		else if (step == 30) body += "Stock your stall and sell goods worth up to 50 gold each.\n" + Shops::LeaseRequirements(ready);
-		else if (step == 50) body += "Stand outdoors in a clear spot. Choose Rent storefront under F10. Bring 2,000 gold.";
+		else if (step == 50) body += "Stand in the market. Choose Rent storefront under F10. Bring 2,000 gold.";
 		else if (step == 60 || step == 80) {
 			auto* lease = s.Storefront();
 			body += std::format("Visit your rented counter and choose Buy shop.\nXP {}/1500   Sales {}/5000\nReputation {}/40   Debt {}\nDeed: 10,000 gold.",s.xp,lease->lifetimeSales,static_cast<int>(lease->reputation),lease->debt);
