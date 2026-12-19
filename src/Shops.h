@@ -14,6 +14,10 @@ namespace ECO::Shops
 
 	// Call once data is loaded: event sinks for the menu key, activating stalls and stocking.
 	void Install();
+	std::uint8_t GuideCity();
+	int GuideStep();
+	void GuideTick();
+	bool CanPurchase(const Shop& shop);
 	// Call after a save loads or a new game starts.
 	void OnGameReady();
 

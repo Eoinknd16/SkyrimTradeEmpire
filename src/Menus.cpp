@@ -1,6 +1,7 @@
 #include "Menus.h"
 
 #include "Coop.h"
+#include "Simulation.h"
 #include "ItemCodec.h"
 #include "Notify.h"
 #include "Settings.h"
@@ -224,6 +225,65 @@ namespace ECO::Menus
 			});
 		}
 
+		void PropertyMenu(std::uint32_t id)
+		{
+			auto& state = State::Get();
+			auto* shop = state.FindShop(id);
+			if (!shop || !Shops::IsTending(*shop)) return;
+			const auto uid = shop->uid;
+			if (shop->tier == Tier::Storefront) {
+				if (state.OwnedShop()) { Notify("You already own a shop."); return; }
+				auto body = std::format("Buy this counter permanently?\nXP {}/1500   Sales {}/5000\nReputation {}/40   Debt {}\nGold {}/10000\nKeep this site and stock. All categories, no rent, 30 customers a day. Taxes continue. No resale.",
+					state.xp, shop->lifetimeSales, static_cast<int>(shop->reputation), shop->debt, Shops::PlayerGold());
+				if (state.bypassDeed) body += "\nDeveloper milestone override active.";
+				if (!Shops::CanPurchase(*shop)) {
+					Show(body, {"Back"}, [id](std::uint8_t){ OpenShop(id); });
+					return;
+				}
+				Show(body, {"Buy deed (10000)", "Cancel"}, [id, uid](std::uint8_t n) {
+					auto& s = State::Get();
+					auto* current = s.FindShop(id);
+					if (n || !current || current->uid != uid || !Shops::CanPurchase(*current) ||
+						!Shops::IsTending(*current) || Shops::StockEditing(id)) return;
+					if (!Shops::TakePlayerGold(Merchant::deed)) { Notify("You need 10,000 gold."); return; }
+					current->tier = Tier::ShopBuilding;
+					s.AddLedger(Simulation::CurrentHour(), id, -Merchant::deed, "Purchased shop deed");
+					Coop::MarkDirty(uid);
+					Notify("The shop is yours. You can now rent another storefront.");
+					OpenShop(id);
+				});
+				return;
+			}
+			if (shop->tier != Tier::ShopBuilding) return;
+			const auto& p = shop->property;
+			auto body = std::format("Last week: {} sales, {} tax and fees, {} after charges.\n{} distinct goods, {} gold each max.\n{} customers/day. Wages {} per week.",
+				p.lastSales, p.lastCharges, p.lastSales-p.lastCharges, p.Capacity(), p.Limit(), p.Customers(shop->debt), p.Wages());
+			if (p.Wages() && shop->debt) body += "\nClerk paused until debt is cleared.";
+			std::vector<std::string> buttons;
+			for (unsigned i = 0; i < Merchant::Count; ++i) {
+				if (p.Has(i)) buttons.push_back(std::format("{} (owned)", Merchant::names[i]));
+				else buttons.push_back(std::format("{} ({})", Merchant::names[i], Merchant::costs[i]));
+			}
+			buttons.emplace_back("Back");
+			Show(body, buttons, [id, uid](std::uint8_t i) {
+				auto* current = State::Get().FindShop(id);
+				if (!current || current->uid != uid) return;
+				if (i >= Merchant::Count || current->property.Has(i)) { OpenShop(id); return; }
+				Show(std::format("{}\n{}\nCost: {} gold.", Merchant::names[i], Merchant::benefits[i], Merchant::costs[i]),
+					{"Confirm", "Cancel"}, [id, uid, i](std::uint8_t n) {
+						auto& s = State::Get();
+						auto* c = s.FindShop(id);
+						if (n || !c || c->uid != uid || c->tier != Tier::ShopBuilding ||
+							!Shops::IsTending(*c) || c->property.Has(i) || Shops::StockEditing(id)) return;
+						if (c->debt) { Notify("Clear your debt before upgrading."); return; }
+						if (!Shops::TakePlayerGold(Merchant::costs[i])) { Notify("Not enough gold."); return; }
+						c->property.Install(i);
+						s.AddLedger(Simulation::CurrentHour(), id, -Merchant::costs[i], std::string(Merchant::names[i]));
+						PropertyMenu(id);
+					});
+			});
+		}
+
 		void ConfirmPackUp(std::uint32_t a_shopId)
 		{
 			const auto* shop=State::Get().FindShop(a_shopId);
@@ -422,7 +482,11 @@ namespace ECO::Menus
 			ShowRemote(*shop);
 			return;
 		}
-		Show(ShopSummary(*shop), { "Stock", "Collect till", "Prices", "Sales ledger", shop->tier==Tier::Storefront ? "End lease" : "Pack up stall", "Market report", "Close" },
+		std::vector<std::string> options{ "Stock", "Collect till", "Prices", "Sales ledger",
+			shop->tier == Tier::ShopBuilding ? "Improvements" : (shop->tier == Tier::Storefront ? "End lease" : "Pack up stall"), "Market report" };
+		if (shop->tier == Tier::Storefront && !State::Get().OwnedShop()) options.emplace_back("Buy shop");
+		options.emplace_back("Close");
+		Show(ShopSummary(*shop), options,
 			[a_shopId](std::uint8_t a_button) {
 				switch (a_button) {
 				case 0:
@@ -438,7 +502,13 @@ namespace ECO::Menus
 					ShowLedger(a_shopId, true);
 					break;
 				case 4:
-					ConfirmPackUp(a_shopId);
+					if (auto* current = State::Get().FindShop(a_shopId); current && current->tier == Tier::ShopBuilding)
+						PropertyMenu(a_shopId);
+					else ConfirmPackUp(a_shopId);
+					break;
+				case 6:
+					if (auto* current = State::Get().FindShop(a_shopId); current && current->tier == Tier::Storefront && !State::Get().OwnedShop())
+						PropertyMenu(a_shopId);
 					break;
 				case 5:
 					ShowMarketHolds();
@@ -507,10 +577,77 @@ namespace ECO::Menus
 		});
 	}
 
+	void StewardAdvice(Hold city)
+	{
+		const auto step = Shops::GuideStep();
+		if ((step != 40 && step != 70) || Shops::GuideCity() != static_cast<unsigned>(city)) return;
+		Show(step == 40 ?
+			"Your stall has earned a place in our market. Take 2,000 gold outdoors, find a clear spot and choose Rent storefront under F10. Your specialty determines what you can sell." :
+			"Your lease can become a permanent deed. Bring 10,000 gold to your rented counter and choose Buy shop. The city still collects tax.",
+			{"Accept papers", "Later"}, [city, step](std::uint8_t n) {
+				if (!n && Shops::GuideStep() == step && Shops::GuideCity() == static_cast<unsigned>(city))
+					State::Get().advice |= step == 40 ? 1 : 2;
+			});
+	}
+
+	static void Guide()
+	{
+		auto& s = State::Get();
+		if (s.guideCity >= 5) {
+			std::vector<std::string> choices;
+			for (int i = 0; i < 5; ++i) choices.emplace_back(CityName(static_cast<Hold>(i)));
+			choices.emplace_back("Cancel");
+			Show("A Merchant's Charter\nChoose your market. Existing storefronts and deeds resume in their own city.", choices, [](std::uint8_t n) {
+				if (n >= 5) return;
+				auto& state = State::Get();
+				state.guideCity = n;
+				state.guideCity = Shops::GuideCity();
+				state.licenseAsked |= static_cast<std::uint16_t>(1u << state.guideCity);
+				Guide();
+			});
+			return;
+		}
+		const auto city = static_cast<Hold>(Shops::GuideCity());
+		const auto& seller = LicenseSellerFor(city);
+		const auto step = Shops::GuideStep();
+		std::string body = std::format("A Merchant's Charter - {}\n", CityName(city));
+		bool ready{};
+		if (step == 10 || step == 40 || step == 70) {
+			body += std::format("Talk to {} in {} and end the conversation. ", seller.names[0], seller.place);
+			body += step == 10 ? "License: 1,000 gold." : (step == 40 ? "Ask about a lease." : "Ask about ownership.");
+			body += "\nMissing steward? Enable menu licenses in MCM.";
+		} else if (step == 20) body += "Stand outdoors in the city. Choose My stall under F10. Permit: 300 gold.";
+		else if (step == 30) body += "Stock your stall and sell goods worth up to 50 gold each.\n" + Shops::LeaseRequirements(ready);
+		else if (step == 50) body += "Stand outdoors in a clear spot. Choose Rent storefront under F10. Bring 2,000 gold.";
+		else if (step == 60 || step == 80) {
+			auto* lease = s.Storefront();
+			body += std::format("Visit your rented counter and choose Buy shop.\nXP {}/1500   Sales {}/5000\nReputation {}/40   Debt {}\nDeed: 10,000 gold.",s.xp,lease->lifetimeSales,static_cast<int>(lease->reputation),lease->debt);
+		} else if (step == 90) body += "At your owned counter, choose Improvements and install one upgrade.";
+		else body += "Charter complete. Your business can now run three counters.";
+		Show(body, {"Next action", "Close"}, [step, city](std::uint8_t n) {
+			if (n || step != Shops::GuideStep()) return;
+			auto& state = State::Get();
+			if (step == 10) LicenseNeeded(city);
+			else if (step == 20) OpenFromHotkey();
+			else if (step == 30) OpenShop(state.StallOf()->id);
+			else if (step == 50) Lease();
+			else if (step == 60 || step == 80) OpenShop(state.Storefront()->id);
+			else if (step >= 90) OpenShop(state.OwnedShop()->id);
+			else Notify("Follow the steward marker in your journal.");
+		});
+	}
+
 	void OpenFromHotkey()
 	{
-		Show("Trade Empire\n\n" + RankLine(), { "My stall", "Party shops", "Market report", State::Get().Storefront() ? "My storefront" : "Rent storefront", "Close" },
+		Show("Trade Empire\n\n" + RankLine(), { "My stall", "Party shops", "Market report", State::Get().Storefront() ? "My storefront" : "Rent storefront", "Merchant quest", "My shop", "Close" },
 			[](std::uint8_t button) {
+				if (button == 4) { Guide(); return; }
+				if (button == 5) {
+					if (auto* owned = State::Get().OwnedShop()) OpenShop(owned->id);
+					else if (auto* lease = State::Get().Storefront()) OpenShop(lease->id);
+					else Notify("Rent a storefront first. Select Merchant quest for guidance.");
+					return;
+				}
 				if (button == 3) { Lease(); } else if (button == 1) {
 					ShowPartyShops();
 				} else if (button == 2) {

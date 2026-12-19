@@ -2,11 +2,21 @@
 
 An SKSE plugin that lets you run your own business in Skyrim, from a market stall up to a trading house. NPC customers buy your stock over game time, and you collect the gold.
 
-> **Status: 0.5.0 Trader beta, experimental.** Built for a private group and not yet tested in-game. Back up your saves.
+> **Status: 0.6.0 Merchant beta, experimental.** Built for a private group and not yet tested in-game. Back up your saves.
 
-## Quick start for the Trader beta
+## Quick start for the Merchant beta
 
-Install the entire inner TradeEmpire.zip on each PC, including the updated ESP. Back up the .ess and matching .skse before testing. This version reads older saves and writes schema 6. Restore both backups to roll back. Use matching builds in co-op.
+Install the entire inner TradeEmpire.zip on each PC, including the updated ESP. Back up the .ess and matching .skse before testing. This version reads older saves and writes schema 7. Restore both backups to roll back. Use matching builds in co-op.
+
+## A Merchant's Charter
+
+Choose **F10 > Merchant quest** and select a market. The journal follows your current business, so existing merchants skip completed steps. Enable tracking in the journal to see markers. End the steward conversation for the license offer or papers. Choose your own outdoor sites at the two placement steps. The other objectives point to the steward or your counter. Check the F10 quest page for live requirements. If the steward is missing or displaced by the civil war, enable menu licenses in the MCM to skip steward visits. Direct F10 trading stays available without the quest.
+
+At rank 3 (1,500 XP), earn 5,000 gold through your rented storefront, reach 40 reputation there and settle outstanding debts. Stand at it and choose **Buy shop**. The permanent 10,000 gold deed keeps the same outdoor counter, stock, till, sales, reputation, prices and tax cycle. It removes rent and specialty restrictions. There is no resale or new interior. Keep the stall and rent a second counter if you still meet the lease requirements.
+
+**Improvements** shows last week's sales less charges, before stock costs or theft. Start with 80 distinct goods, 2,000 gold per item and up to 30 customers daily. Buy a warehouse for 120 types, a vault to prevent theft, a showroom for a 5,000 limit and 25% higher draw, or a clerk for 40 customers and double unattended draw. Clerk wages of 150 gold begin at the next bill and continue even while debt pauses the bonus. The first improvement completes the charter.
+
+## Developer testing
 
 Open the Skyrim console, type a command, close the console and resume gameplay. Wait for the notification or check F10. Each setting is consumed once. These change the local business on the current save and can affect party listings and prices.
 
@@ -16,6 +26,7 @@ Open the Skyrim console, type a command, close the console and resume gameplay. 
 | `set TE_SetRep to 80` | Sets reputation on every locally owned shop. Range 0 to 100. |
 | `set TE_AdvanceDays to 7` | Adds 1 to 30 days to this save's business clock. Runs sales, fees, tax, robbery rolls and market decay. Does not change Skyrim time. Test on a separate save. |
 | `set TE_UnlockTier to 2` | Bypasses rank, sales, speech and stall age for renting. Set to 1 to restore normal checks. No change to XP, licenses, gold or other players. |
+| `set TE_UnlockTier to 3` | Bypass lease and deed milestones. Still requires gold, a license, a rented counter and no debt. Reset with 1. |
 
 ## Renting a storefront
 
@@ -39,7 +50,7 @@ For a co-op test, rent one counter beside an existing business with enough room 
 - **Reputation.** It starts at 30 and rises by 1 for every 500 gold sold. It drops if prices are over 150% or the stall sits empty for 3 days.
 - **Weekly bill.** Every 7 days the stall pays its permit fee and tax from the till: 10% on the first 2,000 gold of sales, 15% on the next 3,000, and 20% above that. If the till can't cover it, the shop owes the rest.
 - **Till robberies.** A till holding over 1,000 gold has a 2% chance a day of losing a quarter of it. Collect your gold often, or turn robberies off in the MCM.
-- **Merchant rank.** You earn 1 XP for every 10 gold sold. The ranks are Peddler, Trader (250 XP), Merchant (1,500) and Master merchant (5,000). Trader opens the storefront path. Buildings and trading houses are still planned.
+- **Merchant rank.** You earn 1 XP for every 10 gold sold. The ranks are Peddler, Trader (250 XP), Merchant (1,500) and Master merchant (5,000). Trader opens the storefront path. Merchant opens shop ownership. Walk-in buildings and trading houses are still planned.
 - **Sales ledger.** The latest sales, bills and robberies for each shop.
 - **Buying from party members (Skyrim Together).** Every player's stall appears in everyone else's world. Activate one and choose Browse: pick an item and quantity at the owner’s quoted price. Gold is reserved, and the owner confirms the sale before you receive the goods. Requests while the owner is offline wait until they reconnect.
 - **Party discount.** Under Prices, set how much less party members pay (0%, 10%, 25% or 50%). NPC customers always pay full price.

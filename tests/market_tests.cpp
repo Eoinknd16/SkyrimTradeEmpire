@@ -1,5 +1,6 @@
 #include "Market.h"
 #include "Trader.h"
+#include "Merchant.h"
 #include "CoopRules.h"
 
 #include <cstdlib>
@@ -22,13 +23,42 @@ namespace
 int main()
 {
 	using namespace ECO;
+	Check(Merchant::Eligible(1500,5000,40,0,false), "deed milestones");
+	Check(!Merchant::Eligible(1499,5000,40,0,false), "rank gate");
+	Check(!Merchant::Eligible(1500,4999,40,0,false), "sales gate");
+	Check(!Merchant::Eligible(1500,5000,39,0,false), "reputation gate");
+	Check(!Merchant::Eligible(1500,5000,40,1,true), "debt survives override");
+	Check(Merchant::Eligible(0,0,0,0,true), "developer deed override");
+	for (unsigned mask=0; mask<16; ++mask) {
+		Merchant::Property property;
+		for (unsigned i=0; i<4; ++i) {
+			if (mask & (1u<<i)) {
+				Check(property.Install(i), "install upgrade");
+				Check(!property.Install(i), "no duplicate charge");
+			}
+		}
+		Check(property.Valid() && !property.Install(4), "valid property");
+		Check(property.Capacity()==((mask&1)?120:80), "storage");
+		Check(property.Has(Merchant::Vault)==bool(mask&2), "vault");
+		Check(property.Limit()==((mask&4)?5000:2000), "value limit");
+		Check(property.Wages()==((mask&8)?150:0), "wages");
+		Check(property.Customers(0)==((mask&8)?40:30) && property.Customers(1)==30, "clerk debt");
+		Check(property.Draw(false,0)==((mask&4)?1.25f:1.f)*((mask&8)?2.f:1.f), "away draw");
+		Check(property.Draw(false,1)==property.Draw(true,0), "clerk suspension");
+	}
+	Check(!Merchant::Property{16}.Valid(), "unknown upgrade");
+	for (int n=0; n<=9; ++n)
+		Check(Merchant::Objective(n>=1,n>=2,n>=3,n>=4,n>=5,n>=6,n>=7,n>=8,n>=9)==10*(n+1), "charter path");
+	Check(Merchant::Objective(false,false,false,false,true,false,false,false,false)==60, "existing lease");
+	Check(Merchant::Objective(false,false,false,false,false,false,false,true,false)==90, "existing deed");
+
 	Check(Trader::Eligible(250,2500,30,7),"trader milestones");
 	Check(!Trader::Eligible(249,2500,30,7) && !Trader::Eligible(250,2499,30,7) &&
 		!Trader::Eligible(250,2500,29,7) && !Trader::Eligible(250,2500,30,6),"each milestone required");
 	Check(Trader::Valid(0,250) && Trader::Valid(0,0) && !Trader::Valid(0,2.5f),"xp commands");
 	Check(Trader::Valid(1,100) && !Trader::Valid(1,101) && !Trader::Valid(1,-2),"reputation bounds");
 	Check(Trader::Valid(2,30) && !Trader::Valid(2,31) && !Trader::Valid(2,0),"day bounds");
-	Check(Trader::Valid(3,2) && !Trader::Valid(3,3),"implemented tiers");
+	Check(Trader::Valid(3,2) && Trader::Valid(3,3) && !Trader::Valid(3,4) && !Trader::Valid(3,0),"implemented tiers");
 	constexpr Category examples[]={Category::Misc,Category::Armour,Category::Ingredients,Category::Magic,
 		Category::Jewellery,Category::Arrows,Category::Clothing,Category::Food};
 	for (unsigned i=0;i<Trader::names.size();++i) {

@@ -22,6 +22,8 @@ namespace ECO::Shops
 		std::uint32_t g_openStockShop{ 0 };
 		// Who the player is talking to, caught when the dialogue menu opens.
 		std::string   g_speakerName;
+		constexpr std::array<RE::FormID, 5> kStewards{ 0x1A67D, 0x1B134, 0x19DEE, 0x198C2, 0x19904 };
+		RE::FormID g_speakerID{};
 
 		RE::TESDataHandler* Data() { return RE::TESDataHandler::GetSingleton(); }
 
@@ -93,6 +95,8 @@ namespace ECO::Shops
 				}
 				auto reason=RejectReason(*shop,*entry);
 				if (!reason && shop->tier==Tier::Storefront && ++stacks>40) reason="Storefront full (40 distinct goods)";
+				if (!reason && shop->tier == Tier::ShopBuilding && ++stacks > shop->property.Capacity())
+					reason = "Shop full. Remove a stack or expand storage.";
 				if (reason) {
 					MoveEntry(chest, player, object, count, entry.get());
 					returned.push_back(*reason);
@@ -168,17 +172,23 @@ namespace ECO::Shops
 				if (a_event && a_event->menuName == RE::DialogueMenu::MENU_NAME) {
 					if (a_event->opening) {
 						g_speakerName.clear();
+						g_speakerID = 0;
 						if (auto* topics = RE::MenuTopicManager::GetSingleton()) {
 							auto speaker = topics->speaker.get();
+							g_speakerID = speaker ? speaker->GetFormID() : 0;
 							const char* name = speaker ? speaker->GetDisplayFullName() : nullptr;
 							g_speakerName = name ? name : "";
 						}
 					} else if (!g_speakerName.empty()) {
-						SKSE::GetTaskInterface()->AddTask([name = std::exchange(g_speakerName, std::string{})]() {
-							const auto hold = HoldForLicenseSeller(name);
+						SKSE::GetTaskInterface()->AddTask([speakerID = g_speakerID, name = std::exchange(g_speakerName, std::string{})]() {
+							auto hold = HoldForLicenseSeller(name);
+							for (std::size_t i = 0; i < kStewards.size(); ++i)
+								if (speakerID == kStewards[i]) hold = static_cast<Hold>(i);
 							auto&      state = State::Get();
 							if (hold && !state.HasLicense(*hold) && ((state.licenseAsked >> static_cast<int>(*hold)) & 1)) {
 								Menus::OfferLicense(*hold, name);
+							} else if (hold) {
+								Menus::StewardAdvice(*hold);
 							}
 						});
 					}
@@ -388,6 +398,8 @@ namespace ECO::Shops
 		if (!Categorize(object)) {
 			return std::format("{} can't be sold in a shop", name);
 		}
+		if (a_shop.tier == Tier::ShopBuilding && (a_entry.GetValue() < 0 || a_entry.GetValue() > a_shop.property.Limit()))
+			return std::format("{} exceeds the shop value range (0 to {} gold)", name, a_shop.property.Limit());
 		if (a_shop.tier==Tier::Storefront && !Trader::Accepts(a_shop.type,*Categorize(object),a_entry.GetValue()))
 			return std::format("{} must match the specialty and be worth at most 500 gold",name);
 		if (a_shop.tier == Tier::Stall) {
@@ -456,6 +468,70 @@ namespace ECO::Shops
 		ready=state.bypassStorefront || Trader::Eligible(state.xp,sales,speech,age);
 		if (state.bypassStorefront) return "Developer override active";
 		return std::format("XP {}/250   Stall sales {}/2500 gold\nSpeech {}/30   Days with current stall {}/7",state.xp,sales,speech,age);
+	}
+
+	std::uint8_t GuideCity()
+	{
+		auto& s = State::Get();
+		if (auto* owned = s.OwnedShop()) return static_cast<std::uint8_t>(owned->hold);
+		if (auto* lease = s.Storefront()) return static_cast<std::uint8_t>(lease->hold);
+		return s.guideCity;
+	}
+
+	bool CanPurchase(const Shop& shop)
+	{
+		auto& s = State::Get();
+		return shop.tier == Tier::Storefront && !s.OwnedShop() &&
+			Merchant::Eligible(s.xp, shop.lifetimeSales, shop.reputation, shop.debt, s.bypassDeed);
+	}
+
+	int GuideStep()
+	{
+		auto& s = State::Get();
+		if (s.guideCity >= 5) return 0;
+		auto* owned = s.OwnedShop();
+		auto* lease = s.Storefront();
+		bool ready = false;
+		if (!owned && !lease) LeaseRequirements(ready);
+		const bool skip = Settings::Get().licenseFromMenu;
+		return Merchant::Objective(s.HasLicense(static_cast<Hold>(GuideCity())), s.StallOf() != nullptr,
+			ready, skip || (s.advice & 1), lease != nullptr, lease && CanPurchase(*lease),
+			skip || (s.advice & 2), owned != nullptr, owned && owned->property.flags);
+	}
+
+	void GuideTick()
+	{
+		// Send periodically so a newly started quest or reloaded VM can recover a missed event.
+		auto& s = State::Get();
+		if (s.guideCity >= 5) return;
+		static auto next = std::chrono::steady_clock::time_point{};
+		const auto now = std::chrono::steady_clock::now();
+		if (now < next) return;
+		next = now + std::chrono::seconds(2);
+		auto* data = RE::TESDataHandler::GetSingleton();
+		auto* quest = data ? data->LookupForm<RE::TESQuest>(0x825, kPluginFile) : nullptr;
+		if (!quest) return;
+		if (!quest->IsRunning()) {
+			if (!quest->IsCompleted()) quest->Start();
+			return;
+		}
+		const auto step = GuideStep();
+		RE::TESObjectREFR* target = nullptr;
+		Shop* shop = nullptr;
+		if (step == 10 || step == 40 || step == 70) {
+			const auto city = GuideCity();
+			if (city >= 5) return;
+			auto* actor = RE::TESForm::LookupByID<RE::Actor>(kStewards[city]);
+			if (actor && !actor->IsDead() && !actor->IsDisabled()) target = actor;
+			if (step == 10) s.licenseAsked |= static_cast<std::uint16_t>(1u << city);
+		} else if (step == 30) shop = s.StallOf();
+		else if (step == 60 || step == 80) shop = s.Storefront();
+		else if (step == 90) shop = s.OwnedShop();
+		if (shop) target = Counter(*shop);
+		if (auto* events = SKSE::GetModCallbackEventSource()) {
+			SKSE::ModCallbackEvent event{ "TradeEmpireGuide", "", static_cast<float>(step), target };
+			events->SendEvent(&event);
+		}
 	}
 
 	static bool Overlap(Hold hold,const RE::NiPoint3& pos)
@@ -621,6 +697,7 @@ namespace ECO::Shops
 			Notify("You must be at your own counter to pack it up.");
 			return;
 		}
+		if (shop->tier == Tier::ShopBuilding) return;
 		if (shop->debt>shop->till && PlayerGold()<shop->debt-shop->till) {
 			Notify("Cover the outstanding balance before closing this shop");
 			return;

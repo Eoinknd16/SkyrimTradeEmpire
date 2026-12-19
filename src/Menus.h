@@ -12,5 +12,6 @@ namespace ECO::Menus
 	// Activating a party member's stall.
 	void OpenRemoteShop(std::uint64_t a_uid);
 	// After talking to a hold's steward: offer them a trade license.
+	void StewardAdvice(Hold city);
 	void OfferLicense(Hold a_hold, const std::string& a_seller);
 }

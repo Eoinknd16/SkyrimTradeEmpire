@@ -2,6 +2,7 @@
 
 #include "Catalog.h"
 #include "Trader.h"
+#include "Merchant.h"
 
 // Everything the mod keeps in the save (SKSE co-save). Game thread only.
 namespace ECO
@@ -16,6 +17,7 @@ namespace ECO
 
 	struct Shop
 	{
+		Merchant::Property property;
 		Trader::Type type{ Trader::Type::General };
 		std::uint32_t id{ 0 };              // local id (menus, ledger)
 		std::uint64_t uid{ 0 };             // party-wide id other players use to buy from it
@@ -110,6 +112,14 @@ namespace ECO
 	{
 		std::uint32_t extraDays{};
 		bool bypassStorefront{};
+		bool bypassDeed{};
+		std::uint8_t guideCity{ 255 }; // inactive until selected in F10
+		std::uint8_t advice{};
+		Shop* OwnedShop()
+		{
+			for (auto& s : shops) if (s.tier == Tier::ShopBuilding) return &s;
+			return nullptr;
+		}
 		Shop* Storefront()
 		{
 			for (auto& s : shops) if (s.tier==Tier::Storefront) return &s;

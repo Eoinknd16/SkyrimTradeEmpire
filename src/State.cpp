@@ -103,7 +103,7 @@ namespace ECO
 		case Tier::Storefront:
 			return std::format("{} {} storefront", CityName(a_shop.hold), Trader::names[static_cast<unsigned>(a_shop.type)]);
 		case Tier::ShopBuilding:
-			return std::format("{} shop", CityName(a_shop.hold));
+			return std::format("{} merchant shop", CityName(a_shop.hold));
 		default:
 			return std::format("{} trading house", CityName(a_shop.hold));
 		}

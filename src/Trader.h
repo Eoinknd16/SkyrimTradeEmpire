@@ -33,7 +33,7 @@ namespace ECO::Trader
 	constexpr int MaxDays=30;
 	inline bool Valid(int index,float v)
 	{
-		constexpr int limits[]={1000000,100,MaxDays,2};
-		return index>=0 && index<4 && std::isfinite(v) && v>=0 && v<=limits[index] && std::floor(v)==v && (index!=2 || v>=1);
+		constexpr int limits[]={1000000,100,MaxDays,3};
+		return index>=0 && index<4 && std::isfinite(v) && v>=0 && v<=limits[index] && std::floor(v)==v && (index<2 || v>=1);
 	}
 }

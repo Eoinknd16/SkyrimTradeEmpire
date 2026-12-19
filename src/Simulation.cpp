@@ -35,7 +35,7 @@ namespace ECO::Simulation
 			case Tier::Storefront:
 				return 15;
 			default:
-				return 30;
+				return a_shop.property.Customers(a_shop.debt);
 			}
 		}
 
@@ -53,6 +53,7 @@ namespace ECO::Simulation
 
 		float WeeklyFee(const Shop& a_shop)
 		{
+			if (a_shop.tier == Tier::ShopBuilding) return static_cast<float>(a_shop.property.Wages());
 			return a_shop.tier == Tier::Stall ? static_cast<float>(Shops::kStallWeeklyFee) : 100.0f;
 		}
 
@@ -62,7 +63,8 @@ namespace ECO::Simulation
 			const float reputation = 0.6f + 0.8f * std::clamp(a_shop.reputation, 0.0f, 100.0f) / 100.0f;
 			const float price = 100.0f / static_cast<float>(std::max(a_shop.markupPercent, 1));
 			const float tending = a_tending ? 3.0f : (a_shop.tier == Tier::Stall ? 0.5f : 1.0f);
-			return reputation * price * price * SizeFactor(a_shop) * tending;
+			const float draw = a_shop.tier == Tier::ShopBuilding ? a_shop.property.Draw(a_tending, a_shop.debt) : 1.0f;
+			return draw * reputation * price * price * SizeFactor(a_shop) * tending;
 		}
 
 		// 10% on the first 2,000 gold a week, 15% on the next 3,000, 20% above 5,000.
@@ -177,7 +179,7 @@ namespace ECO::Simulation
 			a_shop.customersToday = 0;
 
 			// Robbery: a till over 1,000 gold has a 2% chance a day of losing a quarter.
-			if (Settings::Get().robberies && a_shop.till > 1000 && Roll(state.seed, a_day, a_shop.id, kSaltRobbery) < 0.02) {
+			if (!a_shop.property.Has(Merchant::Vault) && Settings::Get().robberies && a_shop.till > 1000 && Roll(state.seed, a_day, a_shop.id, kSaltRobbery) < 0.02) {
 				const auto lost = a_shop.till / 4;
 				a_shop.till -= lost;
 				state.AddLedger(a_day * 24, a_shop.id, -lost, "Thieves robbed the till");
@@ -205,6 +207,8 @@ namespace ECO::Simulation
 			auto&      state = State::Get();
 			const auto tax = WeeklyTax(a_shop.weekSales);
 			const auto fee = static_cast<std::int32_t>(WeeklyFee(a_shop));
+			a_shop.property.lastSales = a_shop.weekSales;
+			a_shop.property.lastCharges = tax + fee;
 			const auto bill = tax + fee + a_shop.debt;
 			const auto paid = std::min(bill, std::max(a_shop.till, 0));
 			a_shop.till -= paid;
@@ -212,7 +216,7 @@ namespace ECO::Simulation
 
 			std::string text = std::format("Weekly bill: {} gold tax on {} gold of sales", GoldText(tax), GoldText(a_shop.weekSales));
 			if (fee > 0) {
-				text += std::format(", {} gold {}", fee, a_shop.tier==Tier::Storefront ? "rent" : "permit fee");
+				text += std::format(", {} gold {}", fee, a_shop.tier == Tier::ShopBuilding ? "wages" : (a_shop.tier == Tier::Storefront ? "rent" : "permit fee"));
 			}
 			state.AddLedger(a_day * 24, a_shop.id, -paid, text);
 			if (a_shop.debt > 0) {
@@ -235,7 +239,7 @@ namespace ECO::Simulation
 			for (auto& shop : state.shops) {
 				if (hourOfDay == 0) {
 					NewDay(shop, day);
-					if (shop.tier==Tier::Storefront ? (day>shop.openedDay && (day-shop.openedDay)%7==0) : day%7==0) {
+					if (shop.tier != Tier::Stall ? (day>shop.openedDay && (day-shop.openedDay)%7==0) : day%7==0) {
 						WeeklyBill(shop, day);
 					}
 				}
@@ -323,8 +327,9 @@ namespace ECO::Simulation
 				state.extraDays+=v;
 				Notify(std::format("Simulating {} additional business days",v));
 			} else {
-				state.bypassStorefront=v==2;
-				Notify(state.bypassStorefront ? "Storefront milestones bypassed. License and rent still required." : "Normal storefront milestones restored");
+				state.bypassStorefront = v >= 2;
+				state.bypassDeed = v == 3;
+				Notify(state.bypassDeed ? "Lease and deed milestones bypassed. Costs and debt still apply." : state.bypassStorefront ? "Storefront milestones bypassed. License and rent still required." : "Normal storefront milestones restored");
 			}
 		}
 	}
@@ -351,6 +356,7 @@ namespace ECO::Simulation
 		}
 
 		Coop::Tick();
+		Shops::GuideTick();
 
 		auto&      state = State::Get();
 		auto now = CurrentHour();
