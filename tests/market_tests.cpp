@@ -1,3 +1,4 @@
+#include "Sites.h"
 #include "Contracts.h"
 #include <cstring>
 #include <vector>
@@ -105,6 +106,23 @@ namespace
 int main()
 {
 	TestGuild();
+	using namespace ECO::Sites;
+	for (unsigned i=0; i<markets.size(); ++i) {
+		Check(markets[i][0].key != markets[i][1].key, "two distinct market landmarks");
+		for (unsigned j=0; j<plots.size(); ++j) {
+			auto plot = plots[j];
+			Check(Valid(0,j) && Valid(1,j) && !Valid(2,j), "market plot index");
+			auto point = Offset({100,200,30},0,plot.side,plot.forward);
+			Check(point.x == 100+plot.side && point.y == 200+plot.forward && point.z==30, "fixed landmark offsets");
+			Check(std::abs(plot.side)>=350 && plot.forward>=300, "door clearance");
+			auto turned = Offset({0,0,0},1.57079633f,plot.side,plot.forward);
+			Check(std::abs(turned.x-plot.forward)<0.01f && std::abs(turned.y+plot.side)<0.01f, "rotated market");
+		}
+	}
+	Check(!Valid(0,6) && Level(50,55,false) && !Level(50,56,false), "cart slope limits");
+	Check(Level(-100,-90,true) && !Level(0,11,true) && !Level(1,0,true), "building slope limits");
+	Check(Inside(0,0,9,0) && !Inside(153,0,9,0) && !Inside(0,0,220,0), "counter indoors");
+	Check(!Inside(148,0,9,1.57079633f) && Inside(0,148,9,1.57079633f), "turned shop entrance");
 	using namespace ECO;
 	Check(Merchant::Radius(true)*2 == Merchant::Radius(false), "single-width starter placement");
 	Check(Caravan::Eligible(5000,true,0) && !Caravan::Eligible(4999,true,0) &&

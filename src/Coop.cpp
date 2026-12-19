@@ -105,7 +105,8 @@ namespace ECO::Coop
 			if (!SameLocation(a_shop, ref)) return;
 			auto* base = ref->GetBaseObject();
 			// Legacy migration must never remove an owned stall or unrelated object.
-			if (base == Shops::RemoteStallBase() || base == Shops::CounterBase(Tier::Stall, true) || (!a_shop.trusted && base == Shops::StallBase())) {
+			if (base == Shops::RemoteStallBase() || base == Shops::CounterBase(Tier::Stall, true) ||
+				base == Shops::CounterBase(Tier::Storefront, true) || (!a_shop.trusted && base == Shops::StallBase())) {
 				ref->Disable();
 				ref->SetDelete(true);
 			}
@@ -191,6 +192,8 @@ namespace ECO::Coop
 			std::string payload = std::format("SHOP\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{:.1f}\t{:.1f}\t{:.1f}\t{:.4f}\n",
 				a_shop.uid, rev, Clean(Net::ConfirmedOwnName()), Clean(ShopTitle(a_shop)), static_cast<int>(a_shop.hold),
 				static_cast<int>(a_shop.tier), a_shop.markupPercent, a_shop.partyDiscount, world, pos.x, pos.y, pos.z, counter->GetAngleZ());
+			if (a_shop.tier != Tier::Stall && counter->GetBaseObject() == Shops::CounterBase(a_shop.tier, false))
+				payload += "H\t1\n";
 			// Optional display-only line. Older clients skip unrecognised listing types.
 			if (a_shop.job.due > Simulation::CurrentHour()) {
 				const auto n = a_shop.job.Status();
@@ -291,6 +294,10 @@ namespace ECO::Coop
 			for (std::size_t i = 1; i < lines.size(); ++i) {
 				const auto f = Split(lines[i], '\t');
 				Listing listing;
+				if (f.size() == 2 && f[0] == "H" && f[1] == "1" && incoming.tier != Tier::Stall) {
+					incoming.walkIn = true;
+					continue;
+				}
 				if (f.size() == 5 && f[0] == "J") {
 					unsigned goal{}, goods{};
 					Contracts::Notice notice;
@@ -465,7 +472,8 @@ namespace ECO::Coop
 			if (!player) return;
 			for (auto& shop : State::Get().remoteShops) {
 				if (!shop.trusted || !Near(shop, kSpawnDistance)) continue;
-				auto* base = Shops::CounterBase(shop.tier, true);
+				auto* base = shop.tier != Tier::Stall && !shop.walkIn ?
+					Shops::RemoteStallBase() : Shops::CounterBase(shop.tier, true);
 				if (!base) continue;
 				auto* existing = shop.counterRef ? RE::TESForm::LookupByID<RE::TESObjectREFR>(shop.counterRef) : nullptr;
 				if (existing && existing->GetBaseObject() == base && SameLocation(shop, existing) &&

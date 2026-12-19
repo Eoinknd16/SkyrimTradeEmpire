@@ -417,7 +417,6 @@ namespace ECO::Simulation
 		}
 
 		Coop::Tick();
-		Shops::UpgradeStarterCart();
 		Shops::GuideTick();
 
 		auto&      state = State::Get();

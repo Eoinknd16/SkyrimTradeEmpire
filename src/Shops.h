@@ -1,6 +1,7 @@
 #pragma once
 
 #include "State.h"
+#include "Sites.h"
 
 // The world side of shops: stalls in towns, stock chests, gold, and the stock rules.
 namespace ECO::Shops
@@ -24,8 +25,15 @@ namespace ECO::Shops
 	RE::TESBoundObject* StallBase();
 	RE::TESBoundObject* RemoteStallBase();
 	RE::TESBoundObject* CounterBase(Tier tier, bool party);
-	void UpgradeStarterCart();
-	void RestoreStall(std::uint32_t a_shopId);
+	struct Site
+	{
+		RE::FormID door;
+		unsigned anchor, plot;
+		RE::NiPoint3 position;
+		float yaw;
+	};
+	std::vector<Site> AvailableSites(Hold hold, Tier tier);
+	void RestoreStall(std::uint64_t uid, const Site& site);
 	RE::TESObjectREFR* StockChest(const Shop& a_shop);
 	RE::TESObjectREFR* Counter(const Shop& a_shop);
 	bool               IsTending(const Shop& a_shop);
@@ -46,7 +54,7 @@ namespace ECO::Shops
 	void RemoveFromStock(const Shop& a_shop, RE::TESBoundObject* a_object, std::int32_t a_count);
 
 	// Player actions (game thread). Each one shows its own messages.
-	void SetUpStall(Hold a_hold, std::optional<Trader::Type> type=std::nullopt);
+	void SetUpStall(Hold a_hold, std::optional<Trader::Type> type, const Site& site);
 	std::string LeaseRequirements(bool& ready);
 	void BuyLicense(Hold a_hold);
 	void OpenStock(std::uint32_t a_shopId);
