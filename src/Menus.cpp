@@ -1,7 +1,6 @@
 #include "Menus.h"
 
 #include "Coop.h"
-#include "Simulation.h"
 #include "ItemCodec.h"
 #include "Notify.h"
 #include "Settings.h"
@@ -637,10 +636,87 @@ namespace ECO::Menus
 		});
 	}
 
+	static Caravan::Offer Quote(Hold home, Hold destination)
+	{
+		return Caravan::Best(home, destination, [](Hold h, Category c) {
+			return Settings::Get().regionalPrices ? Coop::MarketRate(h, c) : Market::kNormal;
+		});
+	}
+
+	static bool CanDispatch(const Shop& shop)
+	{
+		return Caravan::Eligible(State::Get().xp, shop.property.flags != 0, shop.debt);
+	}
+
+	static void ConfirmRoute(std::uint64_t uid, Caravan::Offer offer)
+	{
+		const auto description = std::format("{} to {} in {} hours\nWholesale cargo and freight: {} gold\nContract payout: {} gold to your shop till\nMargin before tax: {} solo, {} guarded.\nUnguarded caravans have a 10% chance of losing half the cargo. Stock stays in your shop.",
+			CategoryName(offer.goods), CityName(offer.destination), offer.hours, offer.cost,
+			offer.payout, offer.Margin(), offer.Margin() - Caravan::escort);
+		Show(description, { "Dispatch", "Hire guards (+150)", "Cancel" }, [uid, offer](std::uint8_t choice) {
+			if (choice > 1) return;
+			auto& state = State::Get();
+			auto* shop = state.OwnedShop();
+			if (!shop || shop->uid != uid || !CanDispatch(*shop) || state.trip.due) return;
+			if (Quote(shop->hold, offer.destination) != offer) {
+				Notify("Market prices changed. Choose a fresh contract.");
+				return;
+			}
+			const auto hour = Simulation::CurrentHour();
+			auto trip = state.trip;
+			if (!trip.Depart(offer, choice == 1, hour)) return;
+			if (!Shops::TakePlayerGold(trip.cost)) { Notify("Not enough gold to fund this caravan."); return; }
+			state.trip = trip;
+			if (Settings::Get().regionalPrices && state.market.Trade(shop->hold, trip.goods, -Caravan::units))
+				Coop::MarkMarketDirty();
+			state.AddLedger(hour, shop->id, -trip.cost, std::format("Sent {} to {}", CategoryName(trip.goods), CityName(trip.destination)));
+			Notify(std::format("Caravan dispatched. Check F10 > Caravans in {} business hours.", offer.hours));
+		});
+	}
+
+	static void Routes(bool secondPage = false)
+	{
+		auto& state = State::Get();
+		const auto& trip = state.trip;
+		auto* shop = state.OwnedShop();
+		auto body = std::format("Trading house\n{} deliveries. Net before tax: {} gold.\n", trip.completed, trip.profit);
+		if (trip.due) {
+			auto now = Simulation::CurrentHour();
+			body += std::format("{} to {}. {} hours left.\n{}   Invested {}   Payout {}\nCollect proceeds from your owned shop.",
+				CategoryName(trip.goods), CityName(trip.destination), trip.due > now ? trip.due - now : 0u,
+				trip.guarded ? "Guarded" : "Unguarded", trip.cost, trip.payout);
+		} else if (!shop || !CanDispatch(*shop)) {
+			body += std::format("Reach Master Merchant ({}/5000 XP), own a shop with at least one improvement and clear its debts.", state.xp);
+		} else {
+			body += std::format("From {}. Best cargo for each city.\nMargins exclude guards and weekly tax.", CityName(shop->hold));
+			std::vector<Caravan::Offer> offers;
+			for (unsigned i = 0; i < kHoldCount; ++i) {
+				const auto dest = static_cast<Hold>(i);
+				if (dest != shop->hold) offers.push_back(Quote(shop->hold, dest));
+			}
+			std::ranges::sort(offers, [](const auto& a, const auto& b) { return a.Margin() > b.Margin(); });
+			const unsigned first = secondPage ? 4 : 0;
+			std::vector<std::string> buttons;
+			for (unsigned i = first; i < first + 4; ++i) {
+				const auto& o = offers[i];
+				buttons.push_back(std::format("{} ({:+}g)", CityName(o.destination), o.Margin()));
+			}
+			buttons.emplace_back(secondPage ? "Previous" : "More routes");
+			buttons.emplace_back("Close");
+			Show(body, buttons, [offers, first, uid = shop->uid](std::uint8_t n) {
+				if (n < 4) ConfirmRoute(uid, offers[first+n]);
+				else if (n == 4) Routes(first == 0);
+			});
+			return;
+		}
+		Show(body, {"Close"}, [](std::uint8_t){});
+	}
+
 	void OpenFromHotkey()
 	{
-		Show("Trade Empire\n\n" + RankLine(), { "My stall", "Party shops", "Market report", State::Get().Storefront() ? "My storefront" : "Rent storefront", "Merchant quest", "My shop", "Close" },
+		Show("Trade Empire\n\n" + RankLine(), { "My stall", "Party shops", "Market report", State::Get().Storefront() ? "My storefront" : "Rent storefront", "Merchant quest", "My shop", "Caravans", "Close" },
 			[](std::uint8_t button) {
+				if (button == 6) { Routes(); return; }
 				if (button == 4) { Guide(); return; }
 				if (button == 5) {
 					if (auto* owned = State::Get().OwnedShop()) OpenShop(owned->id);

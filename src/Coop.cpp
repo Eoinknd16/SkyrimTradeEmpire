@@ -105,7 +105,7 @@ namespace ECO::Coop
 			if (!SameLocation(a_shop, ref)) return;
 			auto* base = ref->GetBaseObject();
 			// Legacy migration must never remove an owned stall or unrelated object.
-			if (base == Shops::RemoteStallBase() || (!a_shop.trusted && base == Shops::StallBase())) {
+			if (base == Shops::RemoteStallBase() || base == Shops::CounterBase(Tier::Stall, true) || (!a_shop.trusted && base == Shops::StallBase())) {
 				ref->Disable();
 				ref->SetDelete(true);
 			}
@@ -446,10 +446,11 @@ namespace ECO::Coop
 		void SpawnCounters()
 		{
 			auto* player = RE::PlayerCharacter::GetSingleton();
-			auto* base = Shops::RemoteStallBase();
-			if (!player || !base) return;
+			if (!player) return;
 			for (auto& shop : State::Get().remoteShops) {
 				if (!shop.trusted || !Near(shop, kSpawnDistance)) continue;
+				auto* base = Shops::CounterBase(shop.tier, true);
+				if (!base) continue;
 				auto* existing = shop.counterRef ? RE::TESForm::LookupByID<RE::TESObjectREFR>(shop.counterRef) : nullptr;
 				if (existing && existing->GetBaseObject() == base && SameLocation(shop, existing) &&
 					!State::Get().ShopForCounter(shop.counterRef)) continue;
@@ -659,12 +660,12 @@ namespace ECO::Coop
 		return ids;
 	}
 
-	bool PositionOccupied(const RE::TESObjectREFR* context, const RE::NiPoint3& position)
+	bool PositionOccupied(const RE::TESObjectREFR* context, const RE::NiPoint3& position, float radius)
 	{
 		if (!Net::IsConnected()) return false;
 		const auto world = WorldID(context);
 		for (const auto& shop : State::Get().remoteShops) {
-			if (shop.trusted && shop.world == world && shop.position.GetDistance(position) < 280.0f) return true;
+			if (shop.trusted && shop.world == world && shop.position.GetDistance(position) < radius + Merchant::Radius(shop.tier == Tier::Stall)) return true;
 		}
 		return false;
 	}

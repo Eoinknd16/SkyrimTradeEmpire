@@ -4,6 +4,7 @@
 - 0x801  ACTI  The market stall counter. The DLL places one in the world when a player
                sets up a stall, and opens the shop menu when it's activated.
 - 0x804  ACTI  Separate read-only party stall, same model, never grants owner controls.
+- 0x805 / 0x806  ACTI  Single-width starter cart and its party mirror.
 - 0x802  CONT  The stock chest base.
 - 0x803  CELL  A small interior cell nobody can reach, holding the stock chests.
 - 0x810+ REFR  Stock chests, one per shop slot (STOCK_SLOTS of them). Shops keep their
@@ -38,6 +39,7 @@ FORM_VERSION = 44                        # Skyrim SE records
 
 # Vanilla Whiterun market stand; resolve it from the installed game assets.
 # No model files are redistributed.
+CART_MODEL = r"Architecture\Whiterun\WRBuildings\WRMarketStand03.nif"
 STALL_MODEL = r"Architecture\Whiterun\WRBuildings\WRMarketStand01.nif"
 
 
@@ -107,14 +109,18 @@ def quest():
     return record("QUST", QUEST_ID, payload)
 
 
-def stall_base(remote=False):
+def stall_base(remote=False, cart=False):
     form_id = REMOTE_STALL_BASE_ID if remote else STALL_BASE_ID
     editor_id = "_PartyMarketStall" if remote else "_MarketStall"
+    if cart:
+        form_id = (SELF_INDEX << 24) | (0x806 if remote else 0x805)
+        editor_id += "Cart"
+    half_width = 64 if cart else 128
     return record("ACTI", form_id, b"".join([
         subrecord("EDID", zstring(PLUGIN_NAME + editor_id)),
-        subrecord("OBND", struct.pack("<6h", -128, -128, 0, 128, 128, 256)),
+        subrecord("OBND", struct.pack("<6h", -half_width, -128, 0, half_width, 128, 256)),
         subrecord("FULL", zstring("Party Market Stall" if remote else "Market Stall")),
-        subrecord("MODL", zstring(STALL_MODEL)),
+        subrecord("MODL", zstring(CART_MODEL if cart else STALL_MODEL)),
     ]))
 
 
@@ -214,13 +220,13 @@ def header(num_records):
 
 def build():
     # Top-level groups in the game's usual order: ACTI, CONT, QUST, CELL.
-    activators = group("ACTI", [stall_base(), stall_base(remote=True)])
+    activators = group("ACTI", [stall_base(remote, cart) for cart in (False, True) for remote in (False, True)])
     containers = group("CONT", [chest_base()])
     quests = group("QUST", [quest(), merchant_quest()])
     cells = storage_cell_tree()
     # Records (ACTI, CONT, QUST, CELL, stock chests, browse chest) + groups (4 top-level + block, sub-block,
     # cell children, persistent children).
-    num_records = 5 + STOCK_SLOTS + 1 + 4 + 4
+    num_records = 7 + STOCK_SLOTS + 1 + 4 + 4
     return header(num_records + len(COMMANDS) + 2) + command_globals() + activators + containers + quests + cells
 
 

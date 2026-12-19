@@ -227,9 +227,33 @@ namespace ECO::Simulation
 			a_shop.weekSales = 0;
 		}
 
+		void Deliver(std::uint32_t hour)
+		{
+			auto& state = State::Get();
+			auto& trip = state.trip;
+			if (!trip.due || trip.due > hour) return;
+			auto* shop = state.OwnedShop();
+			if (!shop) return;
+			const bool lost = !trip.guarded && Roll(state.seed, trip.due, shop->id, 0xCA70) < 0.10;
+			const int paid = trip.Arrive(hour, lost);
+			// Return principal to the till without counting it as taxable sales or XP.
+			const int gain = std::max(0, paid - trip.cost);
+			shop->till += paid;
+			shop->weekSales += gain;
+			shop->lifetimeSales += gain;
+			AddXP(gain);
+			if (Settings::Get().regionalPrices && state.market.Trade(trip.destination, trip.goods,
+				lost ? Caravan::units / 2 : Caravan::units)) Coop::MarkMarketDirty();
+			const auto note = std::format("{} caravan to {}. Margin {:+} gold",
+				lost ? "Raided" : "Delivered", CityName(trip.destination), paid - trip.cost);
+			state.AddLedger(hour, shop->id, paid, note);
+			Notify(std::format("{}. {} gold in your shop till.", note, paid));
+		}
+
 		void RunHour(std::uint32_t a_hour, bool a_canTend)
 		{
 			auto&      state = State::Get();
+			Deliver(a_hour);
 			const auto hourOfDay = a_hour % 24;
 			const auto day = a_hour / 24;
 			// Global per-save market tick, not once per shop (including days with no shops).
@@ -356,6 +380,7 @@ namespace ECO::Simulation
 		}
 
 		Coop::Tick();
+		Shops::UpgradeStarterCart();
 		Shops::GuideTick();
 
 		auto&      state = State::Get();

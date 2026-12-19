@@ -8,7 +8,7 @@ namespace ECO::Serialization
 	{
 		constexpr std::uint32_t kUniqueID = 'ECON';
 		constexpr std::uint32_t kRecordState = 'ESTA';
-		constexpr std::uint32_t kStateVersion = 7;  // 2: shop uid + party discount, party shops, purchases; 3: trade licenses; 4: regional supply; 5: authenticated shops and receipts
+		constexpr std::uint32_t kStateVersion = 8;  // 2: shop uid + party discount, party shops, purchases; 3: trade licenses; 4: regional supply; 5: authenticated shops and receipts
 
 		template <class T>
 		bool Write(SKSE::SerializationInterface* a_intfc, const T& a_value)
@@ -162,6 +162,14 @@ namespace ECO::Serialization
 				Write(a_intfc, shop.property.lastSales);
 				Write(a_intfc, shop.property.lastCharges);
 			}
+			Write(a_intfc, state.trip.due);
+			Write(a_intfc, state.trip.destination);
+			Write(a_intfc, state.trip.goods);
+			Write(a_intfc, state.trip.cost);
+			Write(a_intfc, state.trip.payout);
+			Write(a_intfc, state.trip.guarded);
+			Write(a_intfc, state.trip.completed);
+			Write(a_intfc, state.trip.profit);
 			SKSE::log::info("Saved {} shop(s), {} party shop(s), {} pending purchase(s)", state.shops.size(), state.remoteShops.size(), state.pending.size());
 		}
 
@@ -346,6 +354,17 @@ namespace ECO::Serialization
 					if (!Read(a_intfc, p.flags) || !Read(a_intfc, p.lastSales) ||
 						!Read(a_intfc, p.lastCharges) || !p.Valid()) return false;
 				}
+			}
+			if (a_version >= 8) {
+				auto& trip = state.trip;
+				if (!Read(a_intfc, trip.due) ||
+					!Read(a_intfc, trip.destination) ||
+					!Read(a_intfc, trip.goods) ||
+					!Read(a_intfc, trip.cost) ||
+					!Read(a_intfc, trip.payout) ||
+					!Read(a_intfc, trip.guarded) ||
+					!Read(a_intfc, trip.completed) ||
+					!Read(a_intfc, trip.profit) || !trip.Valid()) return false;
 			}
 			return true;
 		}

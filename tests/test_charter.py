@@ -22,6 +22,14 @@ def records(data):
 def test_charter():
     entries = list(records(make_esp.build()))
     assert struct.unpack_from("<II", entries[0][2], 10) == (len(entries)-1, 0x826)
+    counters = {fid: data for sig, fid, data in entries if sig == b"ACTI"}
+    assert len(counters) == 4
+    for local in (0x801, 0x804, 0x805, 0x806):
+        record = counters[0x1000000 | local]
+        width = 64 if local >= 0x805 else 128
+        model = b"WRMarketStand03.nif" if local >= 0x805 else b"WRMarketStand01.nif"
+        assert model + bytes(1) in record
+        assert struct.pack("<6h", -width, -128, 0, width, 128, 256) in record
     quests = {fid: data for sig, fid, data in entries if sig == b"QUST"}
     assert sorted(quests) == [0x1000800, 0x1000825]
     data = quests[0x1000825]

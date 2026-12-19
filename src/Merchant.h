@@ -5,6 +5,7 @@
 
 namespace ECO::Merchant
 {
+	constexpr float Radius(bool cart) { return cart ? 140.0f : 280.0f; }
 	inline constexpr int deed = 10000;
 	enum Upgrade : unsigned { Warehouse, Vault, Showroom, Clerk, Count };
 	inline constexpr std::array<std::string_view, Count> names{
