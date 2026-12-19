@@ -4,6 +4,7 @@
 #include "Trader.h"
 #include "Merchant.h"
 #include "Caravan.h"
+#include "Contracts.h"
 
 // Everything the mod keeps in the save (SKSE co-save). Game thread only.
 namespace ECO
@@ -19,6 +20,7 @@ namespace ECO
 	struct Shop
 	{
 		Merchant::Property property;
+		Contracts::Job job;
 		Trader::Type type{ Trader::Type::General };
 		std::uint32_t id{ 0 };              // local id (menus, ledger)
 		std::uint64_t uid{ 0 };             // party-wide id other players use to buy from it
@@ -52,6 +54,7 @@ namespace ECO
 	// A party member's shop, copied into this save so it can be browsed (even while they're offline).
 	struct RemoteShop
 	{
+		Contracts::Notice notice;  // display only, refreshed by the owner
 		std::uint64_t        uid{ 0 };
 		std::uint64_t        rev{ 0 };            // owner's revision: newer listings replace older ones
 		std::string          owner;       // their Skyrim Together name
@@ -111,6 +114,9 @@ namespace ECO
 
 	struct State
 	{
+		std::array<Contracts::Town, kHoldCount> towns{};
+		Contracts::Town& TownFor(Hold hold) { return towns.at(static_cast<std::size_t>(hold)); }
+		std::array<Contracts::Stake, Contracts::industries.size()> stakes{};
 		Caravan::Trip trip;
 		std::uint32_t extraDays{};
 		bool bypassStorefront{};

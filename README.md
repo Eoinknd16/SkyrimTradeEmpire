@@ -2,11 +2,31 @@
 
 An SKSE plugin that lets you run your own business in Skyrim, from a market stall up to a trading house. NPC customers buy your stock over game time, and you collect the gold.
 
-> **Status: 0.7.0 Caravan beta, experimental.** Built for a private group and not yet tested in-game. Back up your saves.
+> **Status: 0.8.0 Merchants’ Guild beta, experimental.** Built for a private group and not yet tested in-game. Back up your saves.
 
-## Quick start for the Merchant beta
+## Quick start for the Guild beta
 
-Install the entire inner TradeEmpire.zip on each PC, including the updated ESP. Back up the .ess and matching .skse before testing. This version reads older saves and writes schema 8. Restore both backups to roll back. Use matching builds in co-op.
+Install the entire inner TradeEmpire.zip on each PC, including the updated ESP. Back up the .ess and matching .skse before testing. This version reads older saves and writes schema 9. Restore both backups to roll back. Use matching builds in co-op.
+
+## Merchants’ Guild
+
+Open **F10 > Guild** to see your combined tills and debts. Choose any counter, including a starter stall, to take a sales contract. An asterisk marks an active job. Each counter can work independently. Choose one of three goals for the next 72 business hours.
+
+| Goal | Starter stall | Storefront | Owned shop |
+| --- | --- | --- | --- |
+| Specific goods | 4 units for 120g | 8 for 240g | 12 for 360g |
+| Any goods | 12 units for 90g | 24 for 180g | 36 for 270g |
+| Sales revenue | 300g for 160g | 1,500g for 320g | 5,000g for 480g |
+
+Stock your shop as usual. NPC sales and confirmed party purchases count from acceptance until the deadline. The owner sees progress in the shop menu, and a nearby friend sees the goal before browsing. Caravan deliveries and dividends are separate. A win pays the till automatically and gives 1 XP per 10 bonus gold, +2 reputation and +4 local prosperity. Bonuses are untaxed and do not inflate sales milestones. After a win, wait 24 business hours for another job. Expired contracts can be replaced immediately. Closing a counter cancels its job.
+
+**F10 > Market report** shows current and upcoming events. Every 72 business hours, each hold rotates to a new pair of categories. Those goods attract 75% extra NPC demand and up to 15% extra on new caravan import quotes within the regional price cap. Customer limits still apply. A specialist receives a compatible goal even when the event goods cannot be sold there. Prosperity adds up to 25% demand across categories and loses one point at midnight. Events are simulated through Trade Empire. Each save uses its business clock and local prosperity.
+
+**F10 > Guild > Investments** opens at Trader rank (250 XP). A 2,000 gold stake requires a license in that city. Choose Whiterun grain, Windhelm hides, Riften fish, Solitude cloth or Markarth metal. One stake per industry earns 0–240 gold every seven business days based on market rates, events and prosperity. Return here to collect accumulated dividends or sell for 1,800 gold plus outstanding dividends. The Guild ledger shows recent transactions. Holdings belong to the local player.
+
+### Beta smoke test
+
+Back up both save files. Load a 0.7 business, accept a volume job and sell part of the target. Save, reload and verify progress. Have a party member buy the final items and check for one payout. Try **set TE_AdvanceDays to 3** on a test save to cross an event change, and seven days for investment income. Check the existing stall, shop upgrades and caravan after reloading.
 
 ## Starter cart and trading house
 
@@ -97,7 +117,7 @@ Co-op needs [STR Plugin Messaging API](https://github.com/Caelvanost/STRPluginMe
 - The town's own merchants are a fixed competitor for now. Their own business simulation, with gold that rises and falls, is still planned.
 - Connected clients exchange their regional supply contributions and calculate a combined rate. This converges through snapshots, not a persistent server ledger. Differences in game clocks and offline clients can lead to different rates. Vanilla merchant transactions and buying-driven shortages are not implemented yet.
 - Purchases from stale listings are rejected/refunded. An offline owner must return before reserved gold can settle; independent save rollback is not supported. V1 and v2 cannot trade with each other. The full in-game multiplayer test is pending.
-- Regional prices only affect Trade Empire shops in this version. Vanilla barter, prosperity, physical market reports and NPC merchant gold/restocking are future phases.
+- Regional prices only affect Trade Empire shops in this version. Vanilla barter, physical market reports and NPC merchant gold/restocking are future phases.
 
 ## Logs
 
