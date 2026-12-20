@@ -20,7 +20,11 @@ int main(int argc, char** argv) {
     NifFile file;
     file.Create(NiVersion::getSSE());
     auto& hdr = file.GetHeader();
+    // Fixtures are world objects. Give them a fade root and explicit opaque,
+    // rigid lighting rather than inheriting the generic export defaults.
+    if (kind!="hall") hdr.ReplaceBlock(0,std::make_unique<BSFadeNode>());
     auto root = file.GetRootNode();
+    if (kind!="hall") root->flags=14;
     root->name.get() = kind=="hall" ? "MerchantHall" : (kind=="stand" ? "MarketDesk" : "CountingBox");
     auto bsx = std::make_unique<BSXFlags>();
     bsx->integerData = BSX_HAVOK;
@@ -183,6 +187,15 @@ int main(int argc, char** argv) {
         std::string diffuse="textures\\TradeEmpire\\"+name+".dds", normal="textures\\TradeEmpire\\surface_n.dds";
         file.SetTextureSlot(shape,diffuse,0);
         file.SetTextureSlot(shape,normal,1);
+        if (kind!="hall") {
+            auto* shader=dynamic_cast<BSLightingShaderProperty*>(file.GetShader(shape));
+            if (!shader) return 4;
+            shader->shaderFlags1=SLSF1_SPECULAR | SLSF1_RECEIVE_SHADOWS | SLSF1_CAST_SHADOWS | SLSF1_ZBUFFER_TEST;
+            shader->shaderFlags2=SLSF2_ZBUFFER_WRITE | SLSF2_DOUBLE_SIDED | SLSF2_NO_FADE;
+            shader->alpha=1.f;
+            shape->flags=14;
+            shape->UpdateBounds();
+        }
         file.GetShader(shape)->SetSpecularStrength(name=="brass"?0.6f:0.08f);
     }
     auto body=std::make_unique<bhkRigidBody>();
@@ -195,6 +208,18 @@ int main(int argc, char** argv) {
     if(file.Save(argv[1])) return 2;
     NifFile check;
     if(check.Load(argv[1]) || check.GetShapes().size()!=surfaces.size()) return 3;
+    if (kind!="hall") {
+        auto* loaded=check.GetRootNode();
+        if (!dynamic_cast<BSFadeNode*>(loaded) || (loaded->flags&1) ||
+            loaded->childRefs.GetSize()!=surfaces.size()) return 5;
+        for(auto* shape:check.GetShapes()) {
+            auto* shader=dynamic_cast<BSLightingShaderProperty*>(check.GetShader(shape));
+            if (!shader || shader->GetAlpha()!=1.f || shader->IsSkinned() || shape->IsSkinned() ||
+                (shape->flags&1) || !shape->GetNumTriangles() || !(shape->GetBounds().radius>0) ||
+                !shape->HasUVs() || !shape->HasTangents() || !shape->HasNormals() ||
+                !(shader->shaderFlags2&SLSF2_DOUBLE_SIDED)) return 6;
+        }
+    }
     auto& header=check.GetHeader();
     auto c=header.GetBlock<bhkCollisionObject>(check.GetRootNode()->collisionRef.index);
     auto b=header.GetBlock<bhkRigidBody>(c->bodyRef.index);

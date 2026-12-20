@@ -34,6 +34,52 @@ namespace ECO::Shops
 			return form ? form->As<RE::TESBoundObject>() : nullptr;
 		}
 
+		// Dedicated ACTIs use only a model path from Skyrim.esm. Never touch the
+		// source container, its contents, or the user's regular fixture bases.
+		struct Alternative {
+			RE::TESObjectACTI* base{};
+			float scale{1}, lift{};
+		};
+		Alternative simple[2]{};
+
+		void PrepareModels()
+		{
+			auto* data = Data();
+			if (!data) return;
+			for (auto* object : data->GetFormArray<RE::TESObjectCONT>()) {
+				if (!object || object->GetFormID() >= 0x01000000) continue;
+				const char* model = object->GetModel();
+				if (!model || !*model) continue;
+				std::string path(model);
+				for (auto& ch : path) ch=static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+				const auto file = path.substr(path.find_last_of("/\\")+1);
+				const bool desk = file=="barrel01.nif" || file=="barrel02.nif" || file=="barrelfood01.nif";
+				if (!desk && file!="strongbox01.nif") continue;
+				auto& choice = simple[desk];
+				if (choice.base) continue;
+				auto* base = data->LookupForm<RE::TESObjectACTI>(desk ? 0x828 : 0x829,kPluginFile);
+				const auto& lo=object->boundData.boundMin;
+				const auto& hi=object->boundData.boundMax;
+				const float w=static_cast<float>(std::max(std::abs(int(lo.x)),std::abs(int(hi.x))));
+				const float d=static_cast<float>(std::max(std::abs(int(lo.y)),std::abs(int(hi.y))));
+				const float height=static_cast<float>(hi.z-lo.z);
+				if (!base || w<1 || d<1 || height<1) continue;
+				const float scale=std::min({1.f,(desk?34.f:14.f)/w,(desk?18.f:10.f)/d,(desk?81.f:17.f)/height});
+				if (scale<0.2f) continue;
+				base->SetModel(model);
+				choice={base,scale,-lo.z*scale};
+				SKSE::log::info("Plain {} model {} at scale {}",desk?"stand":"till",model,scale);
+				if (simple[0].base && simple[1].base) break;
+			}
+		}
+
+		bool IsFixture(const RE::TESBoundObject* base, bool desk)
+		{
+			if (!base) return false;
+			auto* data = Data();
+			return base==Furniture(desk) || (data && base==data->LookupForm(desk ? 0x828 : 0x829,kPluginFile));
+		}
+
 		RE::TESObjectREFR* ChestInSlot(std::uint32_t a_slot)
 		{
 			auto* handler = Data();
@@ -232,7 +278,7 @@ namespace ECO::Shops
 				}
 				auto* base = a_event->objectActivated->GetBaseObject();
 				if (!base || (base != StallBase() && base != RemoteStallBase() &&
-					base != Furniture(true) && base != Furniture(false) &&
+					!IsFixture(base,true) && !IsFixture(base,false) &&
 					base != CounterBase(Tier::Stall, false) && base != CounterBase(Tier::Stall, true) &&
 					base != CounterBase(Tier::Storefront, false) && base != CounterBase(Tier::Storefront, true))) {
 					return RE::BSEventNotifyControl::kContinue;
@@ -276,6 +322,7 @@ namespace ECO::Shops
 
 	void Install()
 	{
+		PrepareModels();
 		if (auto* input = RE::BSInputDeviceManager::GetSingleton()) {
 			input->AddEventSink<RE::InputEvent*>(EventSink::Get());
 		}
@@ -346,7 +393,7 @@ namespace ECO::Shops
 			// A borrowed door, a vanilla reference or a party object must never be deleted.
 			if (!ref || ref->IsDeleted() || (a_shop.counterRef >> 24) != 0xFF ||
 				a_shop.counterRef == a_shop.venueDoor || !ref->GetBaseObject()) return nullptr;
-			return ref->GetBaseObject() == Furniture(a_shop.tier == Tier::Stall) ? ref : nullptr;
+			return IsFixture(ref->GetBaseObject(),a_shop.tier == Tier::Stall) ? ref : nullptr;
 		}
 		if (!ref || ref->IsDeleted() || (ref->GetBaseObject() != StallBase() && ref->GetBaseObject() != CounterBase(a_shop.tier, false))) {
 			return nullptr;
@@ -788,29 +835,69 @@ namespace ECO::Shops
 		return result;
 	}
 
+	bool PlainAvailable(bool stand) { return simple[stand].base != nullptr; }
+
+	static bool ReplaceFixture(Shop& shop, RE::NiPoint3 position, float yaw, bool plain)
+	{
+		auto* player = RE::PlayerCharacter::GetSingleton();
+		const bool desk = shop.tier == Tier::Stall;
+		auto* base = plain ? simple[desk].base : Furniture(desk);
+		if (!player || !base || !shop.venue || !IsTending(shop) || StockEditing(shop.id)) return false;
+		auto* old = Counter(shop);
+		auto placed = player->PlaceObjectAtMe(base,true);
+		if (!placed) return false;
+		// Reattach the scene at its final transform. Avoid leaving the visual
+		// node at the player while Havok has already moved to the selected bay.
+		placed->Disable();
+		if (plain) {
+			position.z += simple[desk].lift;
+			placed->SetScale(simple[desk].scale);
+		}
+		placed->SetPosition(position);
+		placed->SetAngle(RE::NiPoint3{0,0,yaw});
+		placed->Enable(false);
+		if (placed->Get3D()) placed->Update3DPosition(true);
+		if (placed->GetPosition().GetDistance(position)>2.f || placed->GetBaseObject()!=base ||
+			(placed->GetFormID() >> 24) != 0xFF) {
+			placed->Disable();
+			placed->SetDelete(true);
+			return false;
+		}
+		shop.counterRef = placed->GetFormID();
+		if (old) { old->Disable(); old->SetDelete(true); }
+		SKSE::log::info("Fixture {:08X} base {:08X} plain={} at ({},{},{})",shop.counterRef,
+			base->GetFormID(),plain,position.x,position.y,position.z);
+		return true;
+	}
+
+	void Rebuild(std::uint64_t uid, bool plain)
+	{
+		auto* shop = State::Get().FindShopByUid(uid);
+		if (!shop || !shop->venue || !IsTending(*shop) || StockEditing(shop->id)) return;
+		auto* old=Counter(*shop);
+		auto* player=RE::PlayerCharacter::GetSingleton();
+		const bool desk=shop->tier==Tier::Stall;
+		if (!old || !player || (desk ? old->GetWorldspace()!=player->GetWorldspace() :
+			old->GetParentCell()!=player->GetParentCell())) {
+			Notify("Return to the furniture or pack it and choose a new spot.");
+			return;
+		}
+		const auto& alternate=simple[desk];
+		auto pos=old->GetPosition();
+		if (old->GetBaseObject()==alternate.base) pos.z-=alternate.lift;
+		if (ReplaceFixture(*shop,pos,old->GetAngleZ(),plain))
+			Notify("Furniture replaced in place. Your stock and gold are unchanged.");
+		else Notify("Could not replace the furniture. Your old setup is unchanged.");
+	}
+
 	bool Fit(std::uint64_t uid, const FixtureSite& proposal)
 	{
 		auto* shop = State::Get().FindShopByUid(uid);
 		if (!shop || !shop->venue || StockEditing(shop->id)) return false;
-		auto* player = RE::PlayerCharacter::GetSingleton();
-		auto* base = Furniture(shop->tier==Tier::Stall);
-		if (!player || !base) return false;
 		for (const auto& site : FixtureSites(*shop)) {
 			if (site.index!=proposal.index || site.position.GetDistance(proposal.position)>1.f ||
 				std::abs(site.yaw-proposal.yaw)>0.01f) continue;
-			auto* old = Counter(*shop);
-			auto placed = player->PlaceObjectAtMe(base,true);
-			if (!placed) break;
-			placed->SetPosition(site.position);
-			placed->SetAngle(RE::NiPoint3{0,0,site.yaw});
-			if (placed->GetPosition().GetDistance(site.position)>2.f || placed->GetBaseObject()!=base ||
-				(placed->GetFormID() >> 24) != 0xFF) {
-				placed->Disable();
-				placed->SetDelete(true);
-				break;
-			}
-			shop->counterRef = placed->GetFormID();
-			if (old) { old->Disable(); old->SetDelete(true); }
+			if (!ReplaceFixture(*shop,site.position,site.yaw,false)) break;
 			Notify("Activate the stand or till to manage your business.");
 			return true;
 		}
@@ -1026,8 +1113,8 @@ namespace ECO::Shops
 		state.shops.push_back(shop);
 		Coop::MarkDirty(shop.uid);
 		state.AddLedger(Simulation::CurrentHour(), shop.id, -cost, type ? "Signed a storefront lease" : "Bought a market stall permit");
-		if (shop.venue) Notify(type ? "Lease signed. Face a clear table and choose My storefront, then Furnish." :
-			"Pitch granted. Stand by the entrance and choose My stall, then Furnish.");
+		if (shop.venue) Notify(type ? "Lease signed. Face a clear table and choose My storefront, then Premises > Furniture." :
+			"Pitch granted. Stand by the entrance and choose My stall, then Premises > Furniture.");
 		else Notify(std::format("Opened your {}. Open the merchant menu here to stock it.", ShopTitle(shop)));
 		SKSE::log::info("Stall {} set up in {} (counter {:08X}, slot {})", shop.id, CityName(a_hold), shop.counterRef, *slot);
 	}

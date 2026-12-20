@@ -46,6 +46,8 @@ namespace ECO::Shops
 	};
 	std::vector<FixtureSite> FixtureSites(const Shop& shop);
 	bool Fit(std::uint64_t uid, const FixtureSite& site);
+	bool PlainAvailable(bool stand);
+	void Rebuild(std::uint64_t uid, bool plain);
 	void Stow(std::uint64_t uid);
 	void RestoreStall(std::uint64_t uid, const Site& site);
 	RE::TESObjectREFR* StockChest(const Shop& a_shop);
