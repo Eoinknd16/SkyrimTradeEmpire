@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Catalog.h"
+#include "Trader.h"
 
 // The merchant menus (message boxes). Game thread only.
 namespace ECO::Menus
@@ -12,6 +13,7 @@ namespace ECO::Menus
 	// Activating a party member's stall.
 	void OpenRemoteShop(std::uint64_t a_uid);
 	// After talking to a hold's steward: offer them a trade license.
+	void PresentTerms(Hold city, Trader::Type type, unsigned anchor, RE::FormID door, RE::FormID cell);
 	void StewardAdvice(Hold city);
 	void OfferLicense(Hold a_hold, const std::string& a_seller);
 }

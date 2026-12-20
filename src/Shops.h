@@ -31,8 +31,14 @@ namespace ECO::Shops
 		unsigned anchor, plot;
 		RE::NiPoint3 position;
 		float yaw;
+		RE::FormID cell{}; // nonzero for an existing venue
+
 	};
-	std::vector<Site> AvailableSites(Hold hold, Tier tier);
+	std::vector<Site> AvailableSites(Hold hold, Tier tier, std::uint64_t moving = 0);
+	RE::TESObjectREFR* Address(const Shop& shop);
+	void RequestLease(Hold city, Trader::Type type, const Site& site);
+	bool ReviewLease(std::string_view speaker = {});
+	void CancelLease();
 	void RestoreStall(std::uint64_t uid, const Site& site);
 	RE::TESObjectREFR* StockChest(const Shop& a_shop);
 	RE::TESObjectREFR* Counter(const Shop& a_shop);

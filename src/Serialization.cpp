@@ -8,7 +8,7 @@ namespace ECO::Serialization
 	{
 		constexpr std::uint32_t kUniqueID = 'ECON';
 		constexpr std::uint32_t kRecordState = 'ESTA';
-		constexpr std::uint32_t kStateVersion = 9;  // 2: shop uid + party discount, party shops, purchases; 3: trade licenses; 4: regional supply; 5: authenticated shops and receipts
+		constexpr std::uint32_t kStateVersion = 10;  // 2: shop uid + party discount, party shops, purchases; 3: trade licenses; 4: regional supply; 5: authenticated shops and receipts
 
 		template <class T>
 		bool Write(SKSE::SerializationInterface* a_intfc, const T& a_value)
@@ -181,6 +181,21 @@ namespace ECO::Serialization
 					SKSE::log::error("Could not save merchant contracts");
 					return;
 				}
+			}
+			// Append only. Never resolve a borrowed door into an owned activator.
+			for (const auto& shop : state.shops) {
+				Write(a_intfc, shop.venue);
+				Write(a_intfc, shop.venueDoor);
+				Write(a_intfc, shop.venueCell);
+			}
+			Write(a_intfc, state.draft.has_value());
+			if (state.draft) {
+				const auto& d = *state.draft;
+				Write(a_intfc,d.city);
+				Write(a_intfc,d.type);
+				Write(a_intfc,d.anchor);
+				Write(a_intfc,d.door);
+				Write(a_intfc,d.cell);
 			}
 			SKSE::log::info("Saved {} shop(s), {} party shop(s), {} pending purchase(s)", state.shops.size(), state.remoteShops.size(), state.pending.size());
 		}
@@ -389,6 +404,29 @@ namespace ECO::Serialization
 				for (auto& shop : state.shops) {
 					if (!Contracts::Job::Fields(shop.job, [a_intfc](auto& field) { return Read(a_intfc, field); }) ||
 						!shop.job.Valid()) return false;
+				}
+			}
+			if (a_version >= 10) {
+				for (auto& shop : state.shops) {
+					RE::FormID door{}, cell{};
+					if (!Read(a_intfc, shop.venue) || !Read(a_intfc, door) ||
+						!Read(a_intfc, cell) || shop.venue > 2) return false;
+					if (!shop.venue) continue;
+					if (shop.counterRef || static_cast<unsigned>(shop.hold) >= 5) return false;
+					RE::FormID resolved{};
+					if (door && a_intfc->ResolveFormID(door, resolved)) shop.venueDoor = resolved;
+					if (cell && a_intfc->ResolveFormID(cell, resolved)) shop.venueCell = resolved;
+				}
+				bool pending{};
+				if (!Read(a_intfc,pending)) return false;
+				if (pending) {
+					LeaseDraft d{};
+					RE::FormID door{}, cell{};
+					if (!Read(a_intfc,d.city) || !Read(a_intfc,d.type) || !Read(a_intfc,d.anchor) ||
+						!Read(a_intfc,door) || !Read(a_intfc,cell)) return false;
+					if (static_cast<unsigned>(d.city)<5 && d.anchor<2 && static_cast<unsigned>(d.type)<Trader::names.size() &&
+						door && cell && a_intfc->ResolveFormID(door,d.door) && a_intfc->ResolveFormID(cell,d.cell) &&
+						!state.Storefront()) state.draft = d;
 				}
 			}
 			return true;

@@ -181,6 +181,7 @@ namespace ECO::Shops
 						}
 					} else if (!g_speakerName.empty()) {
 						SKSE::GetTaskInterface()->AddTask([speakerID = g_speakerID, name = std::exchange(g_speakerName, std::string{})]() {
+							if (ReviewLease(name)) return;
 							auto hold = HoldForLicenseSeller(name);
 							for (std::size_t i = 0; i < kStewards.size(); ++i)
 								if (speakerID == kStewards[i]) hold = static_cast<Hold>(i);
@@ -327,6 +328,7 @@ namespace ECO::Shops
 
 	RE::TESObjectREFR* Counter(const Shop& a_shop)
 	{
+		if (a_shop.venue) return nullptr;
 		auto* ref = a_shop.counterRef ? RE::TESForm::LookupByID<RE::TESObjectREFR>(a_shop.counterRef) : nullptr;
 		if (!ref || ref->IsDeleted() || (ref->GetBaseObject() != StallBase() && ref->GetBaseObject() != CounterBase(a_shop.tier, false))) {
 			return nullptr;
@@ -335,9 +337,25 @@ namespace ECO::Shops
 		return hold && *hold == a_shop.hold ? ref : nullptr;
 	}
 
+	RE::TESObjectREFR* Address(const Shop& shop)
+	{
+		if (!shop.venue) return Counter(shop);
+		auto* door = RE::TESForm::LookupByID<RE::TESObjectREFR>(shop.venueDoor);
+		return door && !door->IsDeleted() && !door->IsDisabled() && door->GetBaseObject() &&
+			door->GetBaseObject()->GetFormType() == RE::FormType::Door ? door : nullptr;
+	}
+
 	bool IsTending(const Shop& a_shop)
 	{
 		auto* player = RE::PlayerCharacter::GetSingleton();
+		if (a_shop.venue) {
+			auto* cell = player ? player->GetParentCell() : nullptr;
+			if (!cell || player->IsDead() || player->IsInCombat()) return false;
+			auto* door = Address(a_shop);
+			return Sites::AtVenue(a_shop.tier == Tier::Stall, MarketCityAt(player) == a_shop.hold,
+				cell->IsInteriorCell(), cell->GetFormID(), a_shop.venueCell,
+				door ? player->GetPosition().GetDistance(door->GetPosition()) : -1.f);
+		}
 		auto* counter = Counter(a_shop);
 		if (!player || !counter || player->IsDead() || player->IsInCombat()) {
 			return false;
@@ -489,6 +507,7 @@ namespace ECO::Shops
 	{
 		auto& s = State::Get();
 		if (auto* owned = s.OwnedShop()) return static_cast<std::uint8_t>(owned->hold);
+		if (s.draft) return static_cast<std::uint8_t>(s.draft->city);
 		if (auto* lease = s.Storefront()) return static_cast<std::uint8_t>(lease->hold);
 		return s.guideCity;
 	}
@@ -508,11 +527,14 @@ namespace ECO::Shops
 		auto* lease = s.Storefront();
 		bool ready = false;
 		if (!owned && !lease) LeaseRequirements(ready);
+		if (s.draft && !lease && !owned) return 50;
 		const bool skip = Settings::Get().licenseFromMenu;
 		return Merchant::Objective(s.HasLicense(static_cast<Hold>(GuideCity())), s.StallOf() != nullptr,
 			ready, skip || (s.advice & 1), lease != nullptr, lease && CanPurchase(*lease),
 			skip || (s.advice & 2), owned != nullptr, owned && owned->property.flags);
 	}
+
+	static RE::TESObjectREFR* MarketTarget(Hold city);
 
 	void GuideTick()
 	{
@@ -542,7 +564,19 @@ namespace ECO::Shops
 		} else if (step == 30) shop = s.StallOf();
 		else if (step == 60 || step == 80) shop = s.Storefront();
 		else if (step == 90) shop = s.OwnedShop();
-		if (shop) target = Counter(*shop);
+		if (shop) {
+			target = Address(*shop);
+			// A marker on the exterior door would send a merchant back outside.
+			if (shop->venue && shop->tier != Tier::Stall && IsTending(*shop)) target = nullptr;
+		}
+		const auto& draft = s.draft;
+		if ((step == 20 || step == 50) && !draft) target = MarketTarget(static_cast<Hold>(GuideCity()));
+		if (draft && step == 50) {
+			auto* player = RE::PlayerCharacter::GetSingleton();
+			auto* cell = player ? player->GetParentCell() : nullptr;
+			target = cell && cell->GetFormID() == draft->cell ? nullptr :
+				RE::TESForm::LookupByID<RE::TESObjectREFR>(draft->door);
+		}
 		if (auto* events = SKSE::GetModCallbackEventSource()) {
 			SKSE::ModCallbackEvent event{ "TradeEmpireGuide", "", static_cast<float>(step), target };
 			events->SendEvent(&event);
@@ -573,6 +607,7 @@ namespace ECO::Shops
 		struct Door
 		{
 			RE::FormID id{};
+			RE::FormID cell{};
 			Sites::Point origin{};
 			float yaw{};
 		};
@@ -598,11 +633,12 @@ namespace ECO::Shops
 				const auto p = ref->GetPosition();
 				const auto landing = back->teleportData->position;
 				const float dx = landing.x-p.x, dy = landing.y-p.y;
-				if (dx*dx + dy*dy < 100 || dx*dx + dy*dy > 160000) return next;
+				const bool oriented = dx*dx + dy*dy >= 100 && dx*dx + dy*dy <= 160000;
 				for (unsigned i=0; i<doors.size(); ++i) {
 					if (name.find(Sites::markets[city][i].key) == std::string::npos) continue;
 					if (doors[i].id && doors[i].id <= ref->GetFormID()) continue;
-					doors[i] = {ref->GetFormID(), {p.x,p.y,landing.z}, std::atan2(dx,dy)};
+					doors[i] = {ref->GetFormID(), cell->GetFormID(), {p.x,p.y,landing.z},
+						oriented ? std::atan2(dx,dy) : 99.f};
 				}
 				return next;
 			});
@@ -654,45 +690,114 @@ namespace ECO::Shops
 		}
 	}
 
-	std::vector<Site> AvailableSites(Hold hold, Tier tier)
+	static RE::TESObjectREFR* MarketTarget(Hold city)
+	{
+		auto* player = RE::PlayerCharacter::GetSingleton();
+		if (!player || MarketCityAt(player) != city) return nullptr;
+		for (const auto& door : MarketDoors(player,city))
+			if (door.id) return RE::TESForm::LookupByID<RE::TESObjectREFR>(door.id);
+		return nullptr;
+	}
+
+	static bool Taken(RE::FormID cell, std::uint64_t moving)
+	{
+		for (const auto& other : State::Get().shops)
+			if (other.uid != moving && Sites::Occupied(false,cell,other.venueCell,other.tier == Tier::Stall)) return true;
+		return false;
+	}
+
+	std::vector<Site> AvailableSites(Hold hold, Tier tier, std::uint64_t moving)
 	{
 		std::vector<Site> result;
 		auto* player = RE::PlayerCharacter::GetSingleton();
 		if (!player || MarketCityAt(player) != hold || !player->GetParentCell() ||
 			player->GetParentCell()->IsInteriorCell() || static_cast<unsigned>(hold) >= Sites::markets.size()) return result;
 		auto* world = player->GetParentCell()->GetbhkWorld();
-		if (!world) return result;
+		// A venue uses its own floor and requires no Havok survey.
 		const auto doors = MarketDoors(player,hold);
 		const bool hall = tier != Tier::Stall;
 		const float radius = Merchant::Radius(!hall);
+		// List existing venues first, independently of cart clearance and player distance to a plot.
 		for (unsigned i=0; i<doors.size(); ++i) {
 			const auto& door = doors[i];
-			if (!door.id) continue;
+			if (!Sites::Available(static_cast<unsigned>(hold),i,door.id,door.cell)) continue;
+			if (hall && Taken(door.cell,moving)) continue;
+			result.push_back({door.id,i,0,{door.origin.x,door.origin.y,door.origin.z},0,door.cell});
+		}
+		const auto venues = result.size();
+		unsigned range{}, occupied{}, terrain{};
+		for (unsigned i=0; i<doors.size(); ++i) {
+			const auto& door = doors[i];
+			if (hall || !world || !door.id || door.yaw == 99.f) continue;
 			for (unsigned j=0; j<Sites::plots.size(); ++j) {
 				const auto& plot = Sites::plots[j];
 				auto point = Sites::Offset(door.origin,door.yaw,plot.side,plot.forward);
 				const float yaw = std::atan2(point.x-door.origin.x, point.y-door.origin.y);
 				RE::NiPoint3 position{point.x,point.y,point.z};
 				const float distance = player->GetPosition().GetDistance(position);
-				if (distance < radius || distance > 1250 || Overlap(hold,position,radius) ||
-					Coop::PositionOccupied(player,position,radius)) continue;
-				if (!Survey(world,point,yaw,hall)) continue;
+				if (distance < radius || distance > 1250) { ++range; continue; }
+				if (Overlap(hold,position,radius) || Coop::PositionOccupied(player,position,radius)) { ++occupied; continue; }
+				if (!Survey(world,point,yaw,hall)) { ++terrain; continue; }
 				position.z = point.z;
 				result.push_back({door.id,i,j,position,yaw});
 			}
 		}
-		SKSE::log::info("Market survey in {}: landmark refs {:08X}, {:08X}; {} eligible sites", CityName(hold), doors[0].id, doors[1].id, result.size());
+		SKSE::log::info("Market survey in {}: landmark refs {:08X}, {:08X}; {} venues, {} carts; cart exclusions range={} overlap={} ground={}",
+			CityName(hold), doors[0].id, doors[1].id, venues, result.size()-venues,range,occupied,terrain);
 		return result;
 	}
 
-	static bool ConfirmSite(Hold hold,Tier tier,const Site& proposed)
+	static bool ConfirmSite(Hold hold,Tier tier,const Site& proposed, std::uint64_t moving = 0)
 	{
-		for (const auto& current : AvailableSites(hold,tier)) {
+		for (const auto& current : AvailableSites(hold,tier,moving)) {
+			if (current.cell != proposed.cell) continue;
 			if (current.door == proposed.door && current.anchor == proposed.anchor && current.plot == proposed.plot &&
 				current.position.GetDistance(proposed.position) < 1.f && std::abs(current.yaw-proposed.yaw)<0.001f) return true;
 		}
 		Notify("Site blocked or out of range. Return to the market and choose again.");
 		return false;
+	}
+
+	void CancelLease() { State::Get().draft.reset(); }
+
+	void RequestLease(Hold city, Trader::Type type, const Site& site)
+	{
+		if (!site.cell || !ConfirmSite(city,Tier::Storefront,site)) return;
+		State::Get().draft = LeaseDraft{city,type,site.anchor,site.door,site.cell};
+		const auto& place = Sites::markets[static_cast<unsigned>(city)][site.anchor];
+		Notify(std::format("Enter {} and speak to {} or open Rent storefront inside.", place.name,place.keeper));
+	}
+
+	bool ReviewLease(std::string_view speaker)
+	{
+		const auto& draft = State::Get().draft;
+		if (!draft) return false;
+		auto* player = RE::PlayerCharacter::GetSingleton();
+		auto* cell = player ? player->GetParentCell() : nullptr;
+		const auto& d = *draft;
+		if (!cell || !cell->IsInteriorCell() || cell->GetFormID() != d.cell) return false;
+		const auto& venue = Sites::markets[static_cast<unsigned>(d.city)][d.anchor];
+		if (!speaker.empty() && speaker != venue.keeper) return false;
+		Menus::PresentTerms(d.city,d.type,d.anchor,d.door,d.cell);
+		return true;
+	}
+
+	static bool Signing(Hold city, std::optional<Trader::Type> type, const Site& site)
+	{
+		const auto& draft = State::Get().draft;
+		if (!draft || !type || draft->city != city || draft->type != *type ||
+			draft->cell != site.cell || draft->door != site.door || draft->anchor != site.anchor) return false;
+		auto* player = RE::PlayerCharacter::GetSingleton();
+		auto* cell = player ? player->GetParentCell() : nullptr;
+		return cell && !player->IsInCombat() && !player->IsDead() &&
+			Sites::AtVenue(false,false,cell->IsInteriorCell(),cell->GetFormID(),site.cell,0) && !Taken(site.cell,0);
+	}
+
+	static void AssignVenue(Shop& shop, const Site& site)
+	{
+		shop.venue = site.cell ? static_cast<std::uint8_t>(site.anchor+1) : 0;
+		shop.venueDoor = site.cell ? site.door : 0;
+		shop.venueCell = site.cell;
 	}
 
 	void SetUpStall(Hold a_hold, std::optional<Trader::Type> type, const Site& site)
@@ -705,7 +810,12 @@ namespace ECO::Shops
 		auto* player = RE::PlayerCharacter::GetSingleton();
 		const auto tier = type ? Tier::Storefront : Tier::Stall;
 		auto* base = CounterBase(tier, false);
-		if (!player || !base || MarketCityAt(player) != a_hold || !player->GetParentCell() || player->GetParentCell()->IsInteriorCell()) {
+		if (type && !Signing(a_hold,type,site)) {
+			Notify("Return to the agreed premises to sign. No gold taken.");
+			return;
+		}
+		if (!player || !player->GetParentCell() || (!site.cell && !base) ||
+			(!type && (MarketCityAt(player) != a_hold || player->GetParentCell()->IsInteriorCell()))) {
 			Notify(std::format("Couldn't set up a stall: {} isn't loaded", kPluginFile));
 			return;
 		}
@@ -724,28 +834,32 @@ namespace ECO::Shops
 			Notify("You can't run any more shops");
 			return;
 		}
-		if (!ConfirmSite(a_hold, tier, site)) return;
+		if (!type && !ConfirmSite(a_hold, tier, site)) return;
 		if (!ChestInSlot(*slot)) { Notify("Missing stock chest. Check TradeEmpire.esp."); return; }
 		if (!TakePlayerGold(cost)) {
 			Notify(std::format("Opening this shop costs {} gold", GoldText(cost)));
 			return;
 		}
 
-		auto counter = player->PlaceObjectAtMe(base, true);
-		if (!counter) {
-			GivePlayerGold(cost);
-			Notify("Couldn't set up a stall here");
-			return;
-		}
-		counter->SetPosition(site.position);
-		counter->SetAngle(RE::NiPoint3{ 0.0f, 0.0f, site.yaw });
+		RE::FormID placed{};
+		if (!site.cell) {
+			auto counter = player->PlaceObjectAtMe(base, true);
+			if (!counter) {
+				GivePlayerGold(cost);
+				Notify("Couldn't set up a stall here");
+				return;
+			}
+			counter->SetPosition(site.position);
+			counter->SetAngle(RE::NiPoint3{ 0.0f, 0.0f, site.yaw });
 
-		if (counter->GetPosition().GetDistance(site.position) > 5.f) {
-			counter->Disable();
-			counter->SetDelete(true);
-			GivePlayerGold(cost);
-			Notify("Could not place the shop. Your gold has been returned.");
-			return;
+			if (counter->GetPosition().GetDistance(site.position) > 5.f) {
+				counter->Disable();
+				counter->SetDelete(true);
+				GivePlayerGold(cost);
+				Notify("Could not place the shop. Your gold has been returned.");
+				return;
+			}
+			placed = counter->GetFormID();
 		}
 
 		// Anything left in this chest from an old shop goes to the player rather than on sale.
@@ -764,13 +878,15 @@ namespace ECO::Shops
 		shop.tier = type ? Tier::Storefront : Tier::Stall;
 		if (type) shop.type=*type;
 		shop.hold = a_hold;
-		shop.counterRef = counter->GetFormID();
+		shop.counterRef = placed;
+		AssignVenue(shop,site);
+		if (type) CancelLease();
 		shop.stockSlot = *slot;
 		shop.openedDay = Simulation::CurrentHour() / 24;
 		state.shops.push_back(shop);
 		Coop::MarkDirty(shop.uid);
 		state.AddLedger(Simulation::CurrentHour(), shop.id, -cost, type ? "Signed a storefront lease" : "Bought a market stall permit");
-		Notify(std::format("Opened your {}. Use it to stock it and set prices.", ShopTitle(shop)));
+		Notify(std::format("Opened your {}. Open the merchant menu here to stock it.", ShopTitle(shop)));
 		SKSE::log::info("Stall {} set up in {} (counter {:08X}, slot {})", shop.id, CityName(a_hold), shop.counterRef, *slot);
 	}
 
@@ -779,25 +895,30 @@ namespace ECO::Shops
 		auto& state = State::Get();
 		auto* shop = state.FindShopByUid(uid);
 		auto* player = RE::PlayerCharacter::GetSingleton();
-		if (!shop || !player || StockEditing(shop->id) || !ConfirmSite(shop->hold,shop->tier,site)) return;
+		if (!shop || !player || StockEditing(shop->id) || !ConfirmSite(shop->hold,shop->tier,site,uid)) return;
 		auto* base = CounterBase(shop->tier, false);
 		auto* old = Counter(*shop);
-		if (!base || !StockChest(*shop)) { Notify("Check the Trade Empire plugin and assets."); return; }
+		if ((!base && !site.cell) || !StockChest(*shop)) { Notify("Check the Trade Empire plugin and assets."); return; }
 		if (old && old->GetBaseObject() != StallBase() && shop->tier != Tier::Stall && IsTending(*shop)) {
 			Notify("Step outside the building before moving it.");
 			return;
 		}
-		auto counter = player->PlaceObjectAtMe(base, true);
-		if (!counter) { Notify("Could not place the new premises."); return; }
-		counter->SetPosition(site.position);
-		counter->SetAngle(RE::NiPoint3{0,0,site.yaw});
-		if (counter->GetPosition().GetDistance(site.position) > 5.f) {
-			counter->Disable();
-			counter->SetDelete(true);
-			Notify("Could not reach that plot. Your old site is unchanged.");
-			return;
+		RE::FormID placed{};
+		if (!site.cell) {
+			auto counter = player->PlaceObjectAtMe(base, true);
+			if (!counter) { Notify("Could not place the new premises."); return; }
+			counter->SetPosition(site.position);
+			counter->SetAngle(RE::NiPoint3{0,0,site.yaw});
+			if (counter->GetPosition().GetDistance(site.position) > 5.f) {
+				counter->Disable();
+				counter->SetDelete(true);
+				Notify("Could not reach that plot. Your old site is unchanged.");
+				return;
+			}
+			placed = counter->GetFormID();
 		}
-		shop->counterRef = counter->GetFormID();
+		shop->counterRef = placed;
+		AssignVenue(*shop,site);
 		if (old) { old->Disable(); old->SetDelete(true); }
 		Coop::MarkDirty(uid);
 		state.AddLedger(Simulation::CurrentHour(), shop->id, 0, "Moved to a market plot");

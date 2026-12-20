@@ -183,9 +183,18 @@ namespace ECO::Coop
 
 		bool SendShop(const Shop& a_shop)
 		{
-			auto* counter = Shops::Counter(a_shop);
+			auto* counter = Shops::Address(a_shop);
 			if (!counter || Net::ConfirmedOwnName().empty()) return false;
-			const auto world = WorldID(counter);
+			auto world = WorldID(counter);
+			// A borrowed venue never spawns a mirror. Prefix the portable address
+			// so even an older client cannot place a hall on top of a vanilla door.
+			if (a_shop.venue && a_shop.tier != Tier::Stall) {
+				const auto cell = FormKey::FromID(a_shop.venueCell);
+				if (!a_shop.venueCell || !cell) return false;
+				world = "room:" + cell->ToString();
+			} else if (a_shop.venue && !world.empty()) {
+				world = "pitch:" + world;
+			}
 			if (world.empty()) return false;
 			const auto pos = counter->GetPosition();
 			const auto rev = NextRevision();
@@ -462,8 +471,17 @@ namespace ECO::Coop
 		bool Near(const RemoteShop& shop, float distance)
 		{
 			auto* player = RE::PlayerCharacter::GetSingleton();
-			return player && player->GetParentCell() && !player->GetParentCell()->IsInteriorCell() &&
-				!shop.world.empty() && shop.world == WorldID(player) && player->GetPosition().GetDistance(shop.position) <= distance;
+			auto* cell = player ? player->GetParentCell() : nullptr;
+			if (!cell || shop.world.empty()) return false;
+			if (cell->IsInteriorCell()) {
+				const auto key = FormKey::From(cell);
+				return key && shop.tier != Tier::Stall && shop.world == "room:" + key->ToString();
+			}
+			const auto world = WorldID(player);
+			if (world.empty()) return false;
+			if (shop.world == "pitch:" + world) return shop.tier == Tier::Stall &&
+				player->GetPosition().GetDistance(shop.position) <= Shops::kTendDistance;
+			return shop.world == world && player->GetPosition().GetDistance(shop.position) <= distance;
 		}
 
 		void SpawnCounters()
@@ -471,7 +489,8 @@ namespace ECO::Coop
 			auto* player = RE::PlayerCharacter::GetSingleton();
 			if (!player) return;
 			for (auto& shop : State::Get().remoteShops) {
-				if (!shop.trusted || !Near(shop, kSpawnDistance)) continue;
+				if (!shop.trusted || shop.world.starts_with("room:") || shop.world.starts_with("pitch:") ||
+					!Near(shop, kSpawnDistance)) continue;
 				auto* base = shop.tier != Tier::Stall && !shop.walkIn ?
 					Shops::RemoteStallBase() : Shops::CounterBase(shop.tier, true);
 				if (!base) continue;

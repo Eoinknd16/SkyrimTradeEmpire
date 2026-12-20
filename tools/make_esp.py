@@ -182,10 +182,10 @@ def command_globals():
 
 GUIDE = [
     (10, "Speak to the steward about a trade license (1,000 gold)", True),
-    (20, "Choose a market pitch through F10 > My stall (300 gold)", False),
+    (20, "Obtain a pitch at the market through My stall (300 gold)", True),
     (30, "Run the stall for 7 days, sell 2,500 gold and reach 250 XP and Speech 30", True),
     (40, "Speak to the steward about a storefront lease", True),
-    (50, "Rent a shop on a market plot through F10 (2,000 gold)", False),
+    (50, "Inspect a market shop and sign the lease inside (2,000 gold)", True),
     (60, "Reach 1,500 XP, 5,000 storefront sales and 40 reputation. Clear debts", True),
     (70, "Speak to the steward about buying your shop", True),
     (80, "Buy the deed at your rented counter (10,000 gold)", True),

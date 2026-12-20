@@ -2,11 +2,11 @@
 
 An SKSE plugin that lets you run your own business in Skyrim, from a market stall up to a trading house. NPC customers buy your stock over game time, and you collect the gold.
 
-> **Status: 0.9.0 Market Sites beta, experimental.** Built for a private group and not yet tested in-game. Back up your saves.
+> **Status: 0.9.1 Market Sites beta, experimental.** Built for a private group and not yet tested in-game. Back up your saves.
 
 ## Quick start for the Market Sites beta
 
-Install the entire inner TradeEmpire.zip on each PC, including the updated ESP. Back up the .ess and matching .skse before testing. This version reads older saves and writes schema 9. Restore both backups to roll back. Use matching builds in co-op.
+Install the entire inner TradeEmpire.zip on each PC, including the updated ESP. Back up the .ess and matching .skse before testing. This version reads older saves and writes schema 10. Restore both backups to roll back. Use matching builds in co-op.
 
 ## Merchants’ Guild
 
@@ -30,7 +30,11 @@ Back up both save files. Load a 0.7 business, accept a volume job and sell part 
 
 ## Starter cart and trading house
 
-Stalls use the small Whiterun stand. Rented and owned shops use an original timber building with a pitched roof, stock shelves and an open entrance. Walk inside to activate the shop or use F10. The room shares the city worldspace, so there is no loading door or separate cell. Buying the deed keeps the building and removes rent. No vanilla merchant or existing building is replaced.
+For a first business, choose **F10 > Merchant quest** and visit the named steward. Finish the conversation to receive a charter offer. Menu licenses also support **Visit steward**. Outside a listed market entrance, choose **My stall** to buy a share of the frontage. Stand near the door and select **My stall** to handle goods. Shared pitches use existing market space without adding a cart. A separate cart is offered only on clear ground.
+
+For the Whiterun beta test, with a license and lease eligibility, stand outside Belethor’s or the Bannered Mare. Open **F10 > Rent storefront**, choose a specialty, **View offers** and **Inspect premises**. No gold is taken yet. Enter normally, speak to Belethor or Hulda and close dialogue. Use **Rent storefront** inside if a different keeper is on duty. Sign once for 2,000 gold or withdraw. You can save the offer and return later. Opening **Rent storefront** elsewhere lets you withdraw and choose again.
+
+Manage stock and collect proceeds through **My storefront** inside the chosen premises. Friends use **Party shops** there. On purchase the deed gives permanent trading rights to your own shop within the building. Vanilla stock, ownership, locks, hours and NPC schedules remain intact. Respect the host’s opening hours. There is no separate furniture or new private room. Existing timber halls on older saves remain usable.
 
 **Upgrading an existing business**. Go to the original city's market. Choose **F10 > My stall**, **My storefront** or **My shop**, then **Choose site**. This works even if the old counter is buried. The move is free and keeps the shop ID, inventory, till, lease dates, active contract and upgrades. Stand outside before moving a building. Both players need the full new package with the mesh and textures.
 
@@ -42,9 +46,9 @@ Stalls use the small Whiterun stand. Rented and owned shops use an original timb
 | Windhelm | The White Phial, Sadri’s Used Wares |
 | Markarth | Arnleif and Sons, Silver-Blood Inn |
 
-Each landmark has fixed left and right plots measured from its exterior door, facing out towards the market. The menu surveys nearby plots and hides obstructed, occupied or uneven sites. Stand near the landmark entrance, away from the plot. A site must pass the checks again when confirmed. If none are available, try the other landmark. The SKSE log records detected doors and eligible site counts. Changes to city layouts, door links or names can prevent detection.
+Market offers use the actual linked interior of the nearby doors. Monitoring the proposal through the merchant quest gives a door marker once detected. Buildings with changed names or disconnected entrances may be unavailable. Physical carts still use surveyed positions. The log shows venue and cart counts separately with range, overlap and ground exclusions. No new streets or navigation edits are required.
 
-**Beta limits**. These offsets are candidates and need testing in all five cities. Surface probes cannot guarantee clear NPC routes. The building has collision but does not edit navmeshes. Buyers remain simulated. Verify the doorway, floors, street access, relocation and party mirrors on a backup before using a main save. Vanilla shop buyouts are future work.
+**Regression checks in game**. Test both Whiterun doors when no cart plots pass. Withdraw and verify the gold balance. Try signing in the wrong building, then save and reload in the chosen one. Sign once, stock, leave, re-enter and browse on the other client. Transfer and close a test lease, confirming the original door still works and that stock is returned. Repeat in each supported city. Simulated buyers do not physically visit the premises.
 
 At 5,000 XP, own a debt-free shop with at least one improvement and open **F10 > Caravans**. Choose from eight destinations, ranked by expected margin. The best wholesale cargo for each route depends on current prices. The contract locks the payout at dispatch. The player funds the cargo and freight separately from shop inventory. An optional 150 gold escort prevents a 10% chance of losing half the cargo.
 
@@ -52,7 +56,7 @@ One simulated shipment can travel at a time. Delivery takes 48 business hours to
 
 ## A Merchant's Charter
 
-Choose **F10 > Merchant quest** and select a market. The journal follows your current business, so existing merchants skip completed steps. Enable tracking in the journal to see markers. End the steward conversation for the license offer or papers. Select a listed market plot at the two placement steps. The other objectives point to the steward or your counter. Check the F10 quest page for live requirements. If the steward is missing or displaced by the civil war, enable menu licenses in the MCM to skip steward visits. Direct F10 trading stays available without the quest.
+Choose **F10 > Merchant quest** and select a market. The journal follows your current business, so existing merchants skip completed steps. Enable tracking in the journal to see markers. End the steward conversation for the license offer or papers. Choose a frontage or cart first, then inspect a market shop when eligible. The other objectives point to the steward or your counter. Check the F10 quest page for live requirements. If the steward is missing or displaced by the civil war, enable menu licenses in the MCM to skip steward visits. Direct F10 trading stays available without the quest.
 
 At rank 3 (1,500 XP), earn 5,000 gold through your rented storefront, reach 40 reputation there and settle outstanding debts. Stand at it and choose **Buy shop**. The permanent 10,000 gold deed keeps the same building, stock, till, sales, reputation, prices and tax cycle. It removes rent and specialty restrictions. Deeds cannot be resold. Keep the stall and rent a second counter if you still meet the lease requirements.
 
@@ -72,7 +76,7 @@ Open the Skyrim console, type a command, close the console and resume gameplay. 
 
 ## Renting a storefront
 
-Choose **F10 > Rent storefront** to see progress. Reach 250 XP, sell 2,500 gold through your current stall, keep it seven days and reach Speech 30. Go to one of the five licensed markets. Choose a specialty and confirm the 2,000 gold signing fee. The city trade license is still required. Rent of 100 gold plus tax is collected every seven business days from opening. F10 > My storefront and F10 > My stall manage separate counters, tills and stock. Ending the lease returns stock and settles debts without refunding the fee.
+Choose **F10 > Rent storefront** to see progress. Reach 250 XP, sell 2,500 gold through your current stall, keep it seven days and reach Speech 30. Go to one of the five licensed markets. Choose a specialty and inspect the premises before signing inside for 2,000 gold. The city trade license is still required. Rent of 100 gold plus tax is collected every seven business days from opening. F10 > My storefront and F10 > My stall manage separate counters, tills and stock. Ending the lease returns stock and settles debts without refunding the fee.
 
 The storefront occupies a walk-in shop. Eight specialties use broad item categories. The counter accepts 40 distinct base item types worth up to 500 gold each, including enchanted items within that limit. Check returned stock when closing the chest. Customers are capped at 15 per day and sales continue at full rate while away.
 

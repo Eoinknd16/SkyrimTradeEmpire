@@ -5,14 +5,30 @@
 
 namespace ECO::Sites
 {
-	struct Landmark { std::string_view key, name; };
+	struct Landmark { std::string_view key, name, keeper, pitch; };
 	inline constexpr std::array<std::array<Landmark,2>,5> markets{{
-		{{ {"belethor","Belethor's"}, {"banneredmare","Bannered Mare"} }},
-		{{ {"whitephial","White Phial"}, {"sadri","Sadri's"} }},
-		{{ {"pawnedprawn","Pawned Prawn"}, {"beeandbarb","Bee and Barb"} }},
-		{{ {"bitsandpieces","Bits and Pieces"}, {"radiantraiment","Radiant Raiment"} }},
-		{{ {"arnleif","Arnleif and Sons"}, {"silverbloodinn","Silver-Blood Inn"} }}
+		{{ {"belethor","Belethor's","Belethor","General goods frontage"}, {"banneredmare","Bannered Mare","Hulda","Inn forecourt"} }},
+		{{ {"whitephial","White Phial","Nurelion","Apothecary frontage"}, {"sadri","Sadri's","Revyn Sadri","Used wares frontage"} }},
+		{{ {"pawnedprawn","Pawned Prawn","Bersi Honey-Hand","Canal traders"}, {"beeandbarb","Bee and Barb","Keerava","Inn frontage"} }},
+		{{ {"bitsandpieces","Bits and Pieces","Sayma","Sundries frontage"}, {"radiantraiment","Radiant Raiment","Endarie","Cloth traders"} }},
+		{{ {"arnleif","Arnleif and Sons","Lisbet","Trading company frontage"}, {"silverbloodinn","Silver-Blood Inn","Kleppr","Inn terrace"} }}
 	}};
+	// A shared pitch or indoor concession is an agreement with a venue.
+	// Its existing door is never stored in the list of spawned objects.
+	constexpr bool Available(unsigned city, unsigned anchor, unsigned door, unsigned cell)
+	{
+		return city < markets.size() && anchor < markets[city].size() && door && cell;
+	}
+	constexpr bool AtVenue(bool pitch, bool sameMarket, bool interior, unsigned cell,
+		unsigned expected, float distance)
+	{
+		return pitch ? !interior && sameMarket && distance >= 0 && distance <= 450.f :
+			interior && expected && cell == expected;
+	}
+	constexpr bool Occupied(bool pitch, unsigned cell, unsigned otherCell, bool otherPitch)
+	{
+		return !pitch && !otherPitch && cell && otherCell == cell;
+	}
 	// Offsets are measured from the shop door in its outward-facing frame.
 	// Keep the centre line free for people leaving the original building.
 	struct Plot { float side, forward; std::string_view name; };

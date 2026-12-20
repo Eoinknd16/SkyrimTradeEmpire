@@ -51,7 +51,7 @@ def test_charter():
             assert field == bytes(8)
             markers.append(objectives[-1])
     assert objectives == list(range(10, 100, 10))
-    assert markers == [10, 30, 40, 60, 70, 80, 90]
+    assert markers == list(range(10, 100, 10))
 
 
 if __name__ == "__main__":

@@ -108,6 +108,12 @@ int main()
 	TestGuild();
 	using namespace ECO::Sites;
 	for (unsigned i=0; i<markets.size(); ++i) {
+		for (unsigned j=0; j<2; ++j) {
+			const auto& place = markets[i][j];
+			Check(!place.keeper.empty() && !place.pitch.empty(), "each venue has a keeper and frontage");
+			Check(Available(i,j,0x1A6F5,42), "no ground survey needed for existing premises");
+			Check(!Available(i,j,0,42) && !Available(i,j,1,0), "need exterior and destination");
+		}
 		Check(markets[i][0].key != markets[i][1].key, "two distinct market landmarks");
 		for (unsigned j=0; j<plots.size(); ++j) {
 			auto plot = plots[j];
@@ -119,6 +125,12 @@ int main()
 			Check(std::abs(turned.x-plot.forward)<0.01f && std::abs(turned.y+plot.side)<0.01f, "rotated market");
 		}
 	}
+	Check(!Available(5,0,5,6) && !Available(0,2,5,6), "unsupported venue");
+	Check(AtVenue(true,true,false,5,6,450) && !AtVenue(true,true,false,5,6,451), "frontage distance");
+	Check(!AtVenue(true,false,false,5,6,1) && !AtVenue(true,true,true,6,6,1), "pitch only in correct exterior");
+	Check(AtVenue(false,false,true,6,6,-1) && !AtVenue(false,false,true,5,6,0), "sign or stock only in exact interior");
+	Check(!AtVenue(false,true,false,6,6,1) && !AtVenue(false,false,true,0,0,1), "no door or missing cell access");
+	Check(Occupied(false,15,15,false) && !Occupied(false,15,15,true) && !Occupied(false,15,11,false), "separate pitch and shop rights");
 	Check(!Valid(0,6) && Level(50,55,false) && !Level(50,56,false), "cart slope limits");
 	Check(Level(-100,-90,true) && !Level(0,11,true) && !Level(1,0,true), "building slope limits");
 	Check(Inside(0,0,9,0) && !Inside(153,0,9,0) && !Inside(0,0,220,0), "counter indoors");
