@@ -43,6 +43,26 @@ namespace ECO::Sites
 		const float sn = std::sin(angle), cs = std::cos(angle);
 		return {origin.x + cs*side + sn*forward, origin.y - sn*side + cs*forward, origin.z};
 	}
+	// Only designated curbside locations relative to a verified entrance.
+	// Keep the centre line clear and the entire desk within the tending radius.
+	struct Bay { float side, forward; std::string_view name; };
+	inline constexpr std::array<Bay,6> bays{{
+		{-170,152,"left of door"}, {170,152,"right of door"},
+		{-252,220,"left court"}, {252,220,"right court"},
+		{-156,322,"left outer"}, {156,322,"right outer"}
+	}};
+	inline constexpr std::array<float,4> reaches{54.f,72.f,90.f,108.f};
+	constexpr bool Support(bool desk, float low, float high)
+	{
+		// Relative to the player's feet indoors and the door landing outside.
+		if (desk) return low >= -64 && high <= 64 && high >= low && high-low <= 4;
+		return low >= 38 && high <= 106 && high >= low && high-low <= 1.5f;
+	}
+	constexpr bool InReach(bool desk, float distance, float doorDistance)
+	{
+		return desk ? distance >= 79 && distance <= 440 && doorDistance >= 150 && doorDistance <= 405 :
+			distance >= 50 && distance <= 110;
+	}
 	inline bool Inside(float dx, float dy, float dz, float angle)
 	{
 		const float sn = std::sin(angle), cs = std::cos(angle);

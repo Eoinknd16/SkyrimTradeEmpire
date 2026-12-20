@@ -107,6 +107,20 @@ int main()
 {
 	TestGuild();
 	using namespace ECO::Sites;
+	for (const auto& bay : bays) {
+		const float span=std::hypot(bay.side,bay.forward);
+		Check(InReach(true,span,span) && std::abs(bay.side)>120.f,"stand remains near door outside entry lane");
+		for (float angle : {0.f,1.3f,3.8f}) {
+			auto point = Offset({70,100,0},angle,bay.side,bay.forward);
+			Check(std::abs(std::hypot(point.x-70,point.y-100)-span)<.01f,"bay rotates with local street");
+		}
+	}
+	for (float d : reaches) Check(InReach(false,d,0),"cashbox placement depth");
+	Check(!InReach(true,55,222) && !InReach(true,260,90) && !InReach(true,450,255),"reject player overlap and doorway");
+	Check(Support(true,-12,-8) && !Support(true,-15,-9) && !Support(true,65,66),"stand support");
+	Check(Support(false,68,69) && !Support(false,0,0) && !Support(false,68,70) && !Support(false,109,110),"till must rest on table");
+	Check(!Support(false,68,67) && !Support(true,3,-1),"invalid sample range");
+
 	for (unsigned i=0; i<markets.size(); ++i) {
 		for (unsigned j=0; j<2; ++j) {
 			const auto& place = markets[i][j];

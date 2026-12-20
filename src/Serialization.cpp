@@ -8,7 +8,7 @@ namespace ECO::Serialization
 	{
 		constexpr std::uint32_t kUniqueID = 'ECON';
 		constexpr std::uint32_t kRecordState = 'ESTA';
-		constexpr std::uint32_t kStateVersion = 10;  // 2: shop uid + party discount, party shops, purchases; 3: trade licenses; 4: regional supply; 5: authenticated shops and receipts
+		constexpr std::uint32_t kStateVersion = 11;  // 2: shop uid + party discount, party shops, purchases; 3: trade licenses; 4: regional supply; 5: authenticated shops and receipts
 
 		template <class T>
 		bool Write(SKSE::SerializationInterface* a_intfc, const T& a_value)
@@ -412,7 +412,8 @@ namespace ECO::Serialization
 					if (!Read(a_intfc, shop.venue) || !Read(a_intfc, door) ||
 						!Read(a_intfc, cell) || shop.venue > 2) return false;
 					if (!shop.venue) continue;
-					if (shop.counterRef || static_cast<unsigned>(shop.hold) >= 5) return false;
+					// v11 uses the existing counter slot for the optional, plugin-owned furniture.
+					if ((a_version == 10 && shop.counterRef) || static_cast<unsigned>(shop.hold) >= 5) return false;
 					RE::FormID resolved{};
 					if (door && a_intfc->ResolveFormID(door, resolved)) shop.venueDoor = resolved;
 					if (cell && a_intfc->ResolveFormID(cell, resolved)) shop.venueCell = resolved;

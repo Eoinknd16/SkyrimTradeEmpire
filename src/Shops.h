@@ -39,6 +39,14 @@ namespace ECO::Shops
 	void RequestLease(Hold city, Trader::Type type, const Site& site);
 	bool ReviewLease(std::string_view speaker = {});
 	void CancelLease();
+	struct FixtureSite {
+		unsigned index{};
+		RE::NiPoint3 position{};
+		float yaw{};
+	};
+	std::vector<FixtureSite> FixtureSites(const Shop& shop);
+	bool Fit(std::uint64_t uid, const FixtureSite& site);
+	void Stow(std::uint64_t uid);
 	void RestoreStall(std::uint64_t uid, const Site& site);
 	RE::TESObjectREFR* StockChest(const Shop& a_shop);
 	RE::TESObjectREFR* Counter(const Shop& a_shop);

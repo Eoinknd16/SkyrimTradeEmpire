@@ -262,6 +262,12 @@ namespace ECO::Menus
 		{
 			const auto stock = Shops::StockCount(Shops::ReadStock(a_shop));
 			std::string text = ShopTitle(a_shop) + "\n\n";
+			if (a_shop.venue) {
+				const bool desk = a_shop.tier==Tier::Stall;
+				const bool set = Shops::Counter(a_shop)!=nullptr;
+				text += desk ? (set ? "Stand set out.\n" : "Stand packed. Choose Furnish outside.\n") :
+					(set ? "Till set out.\n" : "Face a counter inside and choose Furnish.\n");
+			}
 			if (a_shop.tier==Tier::Storefront) text+="40 types of goods, 500 gold each max. Weekly rent 100 gold.\n";
 			text += std::format("Till: {} gold", GoldText(a_shop.till));
 			if (a_shop.debt > 0) {
@@ -494,8 +500,21 @@ namespace ECO::Menus
 					const auto& place = Sites::markets[static_cast<unsigned>(hold)][site.anchor];
 					const bool pitch = tier == Tier::Stall;
 					auto terms = pitch ?
-						std::format("{} outside {}\nThe city grants you a share of the existing market space. No new cart. Tend your goods near the door through My stall.",place.pitch,place.name) :
+						std::format("{} outside {}\nThe city grants you a share of the existing market space. Choose Furnish near the entrance to set out a stand where space permits.",place.pitch,place.name) :
 						std::format("A counter at {}\nYour goods and till remain separate. The host keeps the building and sets the opening hours.",place.name);
+					if (pitch) {
+						Shop sample;
+						sample.hold = hold;
+						sample.venue = static_cast<std::uint8_t>(site.anchor+1);
+						sample.venueDoor = site.door;
+						sample.venueCell = site.cell;
+						if (!Shops::IsTending(sample)) terms += "\nStand beside the entrance to check for space before paying.";
+						else {
+							const auto count = Shops::FixtureSites(sample).size();
+							terms += count ? std::format("\nClear stand positions now: {}.",count) :
+								"\nNo stand fits right now. You can trade here through My stall.";
+						}
+					}
 					if (uid) terms += "\nTransfer the business here without charge?";
 					else if (pitch) terms += "\nPermit 300 gold. Weekly dues 25 gold plus tax.";
 					else terms += std::format("\nSpeak to {} inside or use Rent storefront indoors. Signing costs 2,000 gold, then 100 a week plus tax.",place.keeper);
@@ -686,6 +705,37 @@ namespace ECO::Menus
 			});
 		}
 
+		void Furnish(std::uint64_t uid)
+		{
+			auto* shop = State::Get().FindShopByUid(uid);
+			if (!shop || !shop->venue || !Shops::IsTending(*shop)) return;
+			const bool stand = shop->tier == Tier::Stall;
+			const bool placed = Shops::Counter(*shop) != nullptr;
+			const auto sites = Shops::FixtureSites(*shop);
+			std::string body = stand ?
+				"Market stand\nSet out your stall beside the entrance. Left and right face out from the door." :
+				"Merchant's till\nFace a clear tabletop. Choose how far ahead to set the cashbox.";
+			if (sites.empty()) body += stand ?
+				"\nNo clear bay. Stand closer to the entrance and away from the stall positions." :
+				"\nNo clear surface. Move closer to a wide, empty counter and face it squarely.";
+			body += placed ? "\nMoving or packing leaves your stock and earnings in place." :
+				"\nNo charge. You can still trade without furniture.";
+			std::vector<std::string> buttons;
+			for (const auto& site : sites) {
+				if (stand) buttons.emplace_back(Sites::bays[site.index].name);
+				else {
+					constexpr std::array<std::string_view,4> labels{"Near edge","Near centre","Far centre","Far edge"};
+					buttons.emplace_back(labels[site.index]);
+				}
+			}
+			if (placed) buttons.emplace_back("Pack furniture");
+			buttons.emplace_back("Leave as is");
+			Show(body,buttons,[uid,sites,placed](std::uint8_t n) {
+				if (n < sites.size()) Shops::Fit(uid,sites[n]);
+				else if (placed && n == sites.size()) Shops::Stow(uid);
+			});
+		}
+
 		void OfferStall(Hold a_hold)
 		{
 			if (!State::Get().HasLicense(a_hold)) {
@@ -733,9 +783,12 @@ namespace ECO::Menus
 			shop->tier == Tier::ShopBuilding ? "Improvements" : (shop->tier == Tier::Storefront ? "End lease" : "Pack up stall"), "Market report" };
 		if (shop->tier == Tier::Storefront && !State::Get().OwnedShop()) options.emplace_back("Buy shop");
 		if (shop->tier == Tier::Stall) options.emplace_back("Choose site");
+		const auto furnish = options.size();
+		if (shop->venue) options.emplace_back("Furnish");
 		options.emplace_back("Close");
 		Show(ShopSummary(*shop), options,
-			[a_shopId](std::uint8_t a_button) {
+			[a_shopId,uid=shop->uid,venue=shop->venue,furnish](std::uint8_t a_button) {
+				if (venue && a_button == furnish) { Furnish(uid); return; }
 				switch (a_button) {
 				case 0:
 					Shops::OpenStock(a_shopId);
@@ -804,9 +857,17 @@ namespace ECO::Menus
 	void PresentTerms(Hold city, Trader::Type type, unsigned anchor, RE::FormID door, RE::FormID cell)
 	{
 		const auto& place = Sites::markets[static_cast<unsigned>(city)][anchor];
-		const auto body = std::format("Articles of lease - {}\n{} counter at {}\n\nYou may sell your own wares here and keep a separate till. The house remains with its keeper.\nSigning fee 2,000 gold. Rent 100 gold every seven days plus tax.\nOpen My storefront inside to tend your stock.",
+		const auto body = std::format("Articles of lease - {}\n{} counter at {}\n\nYou may sell your own wares here and keep a separate till. The house remains with its keeper.\nSigning fee 2,000 gold. Rent 100 gold every seven days plus tax.\nInside, use My storefront to stock goods or place a till on a counter.",
 			CityName(city),Trader::names[static_cast<unsigned>(type)],place.name);
-		Show(body,{"Sign (2000 gold)","Withdraw","Decide later"},[city,type,anchor,door,cell](std::uint8_t n) {
+		Shop sample;
+		sample.tier = Tier::Storefront;
+		sample.hold = city;
+		sample.venue = static_cast<std::uint8_t>(anchor+1);
+		sample.venueDoor = door;
+		sample.venueCell = cell;
+		const auto check = Shops::FixtureSites(sample).empty() ?
+			"\nNo clear tabletop ahead. You can sign now and furnish later." : "\nThere is room ahead for a till.";
+		Show(body+check,{"Sign (2000 gold)","Withdraw","Decide later"},[city,type,anchor,door,cell](std::uint8_t n) {
 			if (!n) Shops::SetUpStall(city,type,{door,anchor,0,{},0,cell});
 			else if (n==1) Shops::CancelLease();
 		});

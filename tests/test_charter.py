@@ -21,9 +21,18 @@ def records(data):
 
 def test_charter():
     entries = list(records(make_esp.build()))
-    assert struct.unpack_from("<II", entries[0][2], 10) == (len(entries)-1, 0x826)
+    assert struct.unpack_from("<II", entries[0][2], 10) == (len(entries)-1, 0x828)
     counters = {fid: data for sig, fid, data in entries if sig == b"ACTI"}
-    assert len(counters) == 6
+    assert len(counters) == 8
+    for local, name, bounds in [(0x826, "MarketDesk", (-35, -18, 0, 35, 18, 82)),
+                                 (0x827, "CountingBox", (-14, -11, 0, 14, 10, 17))]:
+        record = counters[0x1000000 | local]
+        assert ("TradeEmpire\\" + name + ".nif").encode() + bytes(1) in record
+        assert struct.pack("<6h", *bounds) in record
+        asset = (Path(__file__).resolve().parents[1] / "package/Meshes/TradeEmpire" / (name + ".nif")).read_bytes()
+        assert asset.startswith(b"Gamebryo File Format") and b"bhkCollisionObject" in asset
+        assert b"bhkConvexVerticesShape" in asset and b"BSTriShape" in asset
+        assert b"brass.dds" in asset and b"oak.dds" in asset
     for local in (0x807, 0x808):
         assert b"TradeEmpire\\Hall.nif" in counters[0x1000000 | local]
     mesh = (Path(__file__).resolve().parents[1] / "package/Meshes/TradeEmpire/Hall.nif").read_bytes()

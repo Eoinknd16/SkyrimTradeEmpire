@@ -2,11 +2,23 @@
 
 An SKSE plugin that lets you run your own business in Skyrim, from a market stall up to a trading house. NPC customers buy your stock over game time, and you collect the gold.
 
-> **Status: 0.9.1 Market Sites beta, experimental.** Built for a private group and not yet tested in-game. Back up your saves.
+> **Status: 0.9.2 Market Furnishings beta, experimental.** Built for a private group and not yet tested in-game. Back up your saves.
 
 ## Quick start for the Market Sites beta
 
-Install the entire inner TradeEmpire.zip on each PC, including the updated ESP. Back up the .ess and matching .skse before testing. This version reads older saves and writes schema 10. Restore both backups to roll back. Use matching builds in co-op.
+Install the entire inner TradeEmpire.zip on each PC, including the updated ESP. Back up the .ess and matching .skse before testing. This version reads older saves and writes schema 11. Restore both backups to roll back. Use matching builds in co-op.
+
+## Market furnishings
+
+Install the updated ESP, DLL, meshes and textures together. Your existing 0.9.1 pitch or lease qualifies without another permit. Furniture is optional and free.
+
+- **Shared pitch**. Stand outside the registered door. Under **F10 > My stall > Furnish**, choose one of up to six fixed positions. Left and right face out from the door. Move away from the intended spot if you are standing on it. A stand with a daybook and cashbox appears on the paving.
+- **Rented or owned space**. Go inside, stand directly in front of an empty, level counter and face it squarely. Choose **F10 > My storefront** or **My shop**, then **Furnish**. Choose a depth. Activate the cashbox to open the shop menu.
+- **Rearrange**. Use **Furnish** again to move the piece or choose **Pack furniture**. The second option keeps your business, stock and money intact. Moving the business itself packs the piece too. Existing carts and timber halls keep their built-in controls.
+- **Placement limits**. The survey checks support and clearance at the moment of placement. It cannot verify NPC routes or every loose object. Pack the piece if it obstructs someone. F10 still works if no surface qualifies. The SKSE log records blocked approaches, range, overlap and support failures.
+- **Co-op**. Furniture is local to the owner. Visitors use **Party shops** at the registered venue. The game saves the owner’s activator separately from the hidden stock chest. The host’s furniture and doors remain untouched.
+
+For a test save, verify activation, save and reload, re-site, pack and set out again. Check the stock and till after each step. Try moving the business and ending a lease. Ensure the old furniture disappears and the host still trades. Repeat with a friend browsing.
 
 ## Merchants’ Guild
 
@@ -34,7 +46,7 @@ For a first business, choose **F10 > Merchant quest** and visit the named stewar
 
 For the Whiterun beta test, with a license and lease eligibility, stand outside Belethor’s or the Bannered Mare. Open **F10 > Rent storefront**, choose a specialty, **View offers** and **Inspect premises**. No gold is taken yet. Enter normally, speak to Belethor or Hulda and close dialogue. Use **Rent storefront** inside if a different keeper is on duty. Sign once for 2,000 gold or withdraw. You can save the offer and return later. Opening **Rent storefront** elsewhere lets you withdraw and choose again.
 
-Manage stock and collect proceeds through **My storefront** inside the chosen premises. Friends use **Party shops** there. On purchase the deed gives permanent trading rights to your own shop within the building. Vanilla stock, ownership, locks, hours and NPC schedules remain intact. Respect the host’s opening hours. There is no separate furniture or new private room. Existing timber halls on older saves remain usable.
+Manage stock and collect proceeds through **My storefront** inside the chosen premises. Friends use **Party shops** there. On purchase the deed gives permanent trading rights to your own shop within the building. Vanilla stock, ownership, locks, hours and NPC schedules remain intact. Respect the host’s opening hours. The leased space shares the host’s room. Existing timber halls on older saves remain usable.
 
 **Upgrading an existing business**. Go to the original city's market. Choose **F10 > My stall**, **My storefront** or **My shop**, then **Choose site**. This works even if the old counter is buried. The move is free and keeps the shop ID, inventory, till, lease dates, active contract and upgrades. Stand outside before moving a building. Both players need the full new package with the mesh and textures.
 
