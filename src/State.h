@@ -5,6 +5,7 @@
 #include "Merchant.h"
 #include "Caravan.h"
 #include "Contracts.h"
+#include "Rivals.h"
 
 // Everything the mod keeps in the save (SKSE co-save). Game thread only.
 namespace ECO
@@ -130,6 +131,8 @@ namespace ECO
 		Contracts::Town& TownFor(Hold hold) { return towns.at(static_cast<std::size_t>(hold)); }
 		std::array<Contracts::Stake, Contracts::industries.size()> stakes{};
 		Caravan::Trip trip;
+		Rivals::Book rivals;
+		RE::FormID rivalDoor{}, rivalCell{};
 		std::uint32_t extraDays{};
 		bool bypassStorefront{};
 		bool bypassDeed{};

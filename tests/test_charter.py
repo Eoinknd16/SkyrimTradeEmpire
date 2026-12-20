@@ -21,7 +21,7 @@ def records(data):
 
 def test_charter():
     entries = list(records(make_esp.build()))
-    assert struct.unpack_from("<II", entries[0][2], 10) == (len(entries)-1, 0x82B)
+    assert struct.unpack_from("<II", entries[0][2], 10) == (len(entries)-1, 0x82C)
     counters = {fid: data for sig, fid, data in entries if sig == b"ACTI"}
     assert len(counters) == 11
     assert b"TE_TableMarketDesk" in counters[0x100082A]
@@ -49,7 +49,11 @@ def test_charter():
         assert model + bytes(1) in record
         assert struct.pack("<6h", -width, -128, 0, width, 128, 256) in record
     quests = {fid: data for sig, fid, data in entries if sig == b"QUST"}
-    assert sorted(quests) == [0x1000800, 0x1000825]
+    assert sorted(quests) == [0x1000800, 0x1000825, 0x100082B]
+    rival = quests[0x100082B]
+    assert b"TradeEmpire_Guide" in rival and b"Rival" + bytes([5,1,1]) in rival
+    assert rival.count(b"QOBJ") == rival.count(b"QSTA") == 2
+    assert b"A Rival's Price" in rival and b"TE_RivalHouses" in rival
     data = quests[0x1000825]
     objectives, markers = [], []
     while data:

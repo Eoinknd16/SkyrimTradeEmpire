@@ -18,6 +18,8 @@ namespace ECO::Shops
 	std::uint8_t GuideCity();
 	int GuideStep();
 	void GuideTick();
+	bool LocateRival(unsigned index);
+	bool AtRival(unsigned index);
 	bool CanPurchase(const Shop& shop);
 	// Call after a save loads or a new game starts.
 	void OnGameReady();

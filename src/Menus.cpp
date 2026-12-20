@@ -148,7 +148,8 @@ namespace ECO::Menus
 			});
 		}
 
-		void ShowLedger(std::uint32_t a_shopId, std::size_t offset = 0);
+		void Houses();
+		void ShowLedger(std::uint32_t a_shopId, std::size_t offset = 0, bool rival = false);
 
 		void Investments()
 		{
@@ -307,7 +308,7 @@ namespace ECO::Menus
 			return std::format("Day {}, {:02}:00", a_hour / 24 + 1, a_hour % 24);
 		}
 
-		void ShowLedger(std::uint32_t a_shopId, std::size_t offset)
+		void ShowLedger(std::uint32_t a_shopId, std::size_t offset, bool rival)
 		{
 			const auto& state = State::Get();
 			const auto* shop = State::Get().FindShop(a_shopId);
@@ -330,10 +331,11 @@ namespace ECO::Menus
 			}
 			if (shop) text += std::format("\nSold since opening: {} gold", GoldText(shop->lifetimeSales));
 			Choices menu;
-			if (end < lines.size()) menu.Add("Older", [=] { ShowLedger(a_shopId, end); });
-			if (offset) menu.Add("Newer", [=] { ShowLedger(a_shopId, offset - 4); });
+			if (end < lines.size()) menu.Add("Older", [=] { ShowLedger(a_shopId, end, rival); });
+			if (offset) menu.Add("Newer", [=] { ShowLedger(a_shopId, offset - 4, rival); });
 			menu.Add("Back", [=] {
 				if (a_shopId) OpenShop(a_shopId);
+				else if (rival) Houses();
 				else Investments();
 			});
 			menu.Open(text);
@@ -1142,6 +1144,210 @@ namespace ECO::Menus
 
 	namespace
 	{
+		using Rivals::Share;
+		using Rivals::Policy;
+		static_assert(Sites::markets.size()*2 == Rivals::firms.size());
+		constexpr std::array<std::string_view,3> policies{"Steady","Local network","Speculation"};
+		const auto& House(unsigned i) { return Sites::markets[i/2][i%2]; }
+		void RivalCity(unsigned city)
+		{
+			Choices menu;
+			auto body=std::format("{} merchants\n",CityName(static_cast<Hold>(city)));
+			for (unsigned i=city*2;i<city*2+2;++i) {
+				const auto& book=State::Get().rivals;
+				const auto share=book.branches[i].share;
+				const auto label=share==Share::Owner?"Owned":share==Share::Partner?"Partner":book.target==i?"Challenged":"Independent";
+				body+=std::format("\n{}   {}\n{}   {}",House(i).name,label,House(i).keeper,CategoryName(Rivals::firms[i].goods));
+				menu.Add(std::string(House(i).name),[i]{ RivalHouse(i); });
+			}
+			menu.Add("Back",Houses);
+			menu.Open(body);
+		}
+
+		void Regions()
+		{
+			Choices menu;
+			for (unsigned city=0;city<Sites::markets.size();++city)
+				menu.Add(std::string(CityName(static_cast<Hold>(city))),[city]{ RivalCity(city); });
+			menu.Add("Back",Houses);
+			menu.Open("Rival houses\nSelect a city to see the local firms. Begin a challenge outside the business.");
+		}
+
+		void Portfolio(unsigned first=0)
+		{
+			const auto& book=State::Get().rivals;
+			Choices menu;
+			std::vector<unsigned> ids;
+			for (unsigned i=0;i<Rivals::none;++i)
+				if (book.branches[i].share!=Share::Independent) ids.push_back(i);
+			if (first>=ids.size()) first=0;
+			const unsigned end=std::min(first+4,static_cast<unsigned>(ids.size()));
+			std::string body="My holdings\n";
+			for (auto j=first;j<end;++j) {
+				const auto i=ids[j];
+				const auto& b=book.branches[i];
+				menu.Add(std::string(House(i).name),[i]{ RivalHouse(i); });
+				body+=std::format("\n{}   {}   {} gold",House(i).name,b.share==Share::Partner?"Partner":"Owner",GoldText(b.balance));
+			}
+			if (end<ids.size()) menu.Add("More",[end]{ Portfolio(end); });
+			else if (first) menu.Add("First page",[]{ Portfolio(); });
+			menu.Add("Back",Houses);
+			menu.Open(body);
+		}
+
+		void Houses()
+		{
+			auto& s=State::Get();
+			const auto& book=s.rivals;
+			const auto i=book.target;
+			int total=0,owned=0,partners=0;
+			for (const auto& b:book.branches) {
+				total+=b.balance;
+				owned+=b.share==Share::Owner;
+				partners+=b.share==Share::Partner;
+			}
+			auto body=std::format("Rival houses\n{} owned   {} partnerships   {} gold due\n",owned,partners,GoldText(total));
+			Choices menu;
+			if (i<Rivals::none) {
+				body+=std::format("\n{}   {} influence\n{}",House(i).name,book.points,
+					book.points>=Rivals::goal?"Meet the keeper inside to negotiate.":"Reach 3,000 through sales at any of your counters.");
+				menu.Add("Active rival",[i]{ RivalHouse(i); });
+			} else if (owned+partners==Rivals::none) body+="\nYou hold a stake in every city business.";
+			else body+="\nCompete for customers, then negotiate a share or buy the business. Start at 250 XP with a licensed market and a counter.";
+			menu.Add("Find rivals",Regions);
+			if (owned+partners) menu.Add("My holdings",[]{ Portfolio(); });
+			if (total) menu.Add("Collect all",[]{
+				auto& state=State::Get();
+				if (!RE::PlayerCharacter::GetSingleton()) return;
+				int amount=0;
+				for (auto& b:state.rivals.branches) amount+=b.Collect();
+				if (!amount) return;
+				Shops::GivePlayerGold(amount);
+				state.AddLedger(Simulation::CurrentHour(),0,amount,"Collected branch profits");
+				Notify(std::format("Collected {} gold from your holdings.",GoldText(amount)));
+				Houses();
+			});
+			menu.Add("Ledger",[]{ ShowLedger(0,0,true); });
+			menu.Add("Back",Trade);
+			menu.Open(body);
+		}
+
+		void SignHouse(unsigned i, Share offer)
+		{
+			auto& state=State::Get();
+			const auto& book=state.rivals;
+			const auto old=book.branches[i].share;
+			const int cost=book.Quote(i,offer,Simulation::CurrentHour());
+			if (!cost) { Notify("The offer has changed. Check Rival houses."); return; }
+			const bool full=offer==Share::Owner;
+			const auto text=std::format("{} at {}\nPay {} gold? You carry {}.\n{}\nThe keeper stays in charge of daily trade. This agreement is permanent.",
+				full?"Buyout":"Partnership",House(i).name,GoldText(cost),GoldText(Shops::PlayerGold()),
+				full?"Full weekly profits, management rights and local demand bonus.":"Quarter profits each week. Buy the remaining share later.");
+			Show(text,{"Sign","Cancel"},[i,old,offer,cost](std::uint8_t n){
+				if (n) { RivalHouse(i); return; }
+				auto& s=State::Get();
+				const auto now=Simulation::CurrentHour();
+				auto next=s.rivals;
+				if (next.branches[i].share!=old || (old==Share::Independent && !Shops::AtRival(i)) ||
+					!s.HasLicense(Rivals::City(i)) || s.xp<(offer==Share::Owner?1500:250) ||
+					!next.Sign(i,offer,now,cost)) { Notify("Terms changed. Review the agreement again."); return; }
+				if (!Shops::TakePlayerGold(cost)) { Notify("Not enough gold to sign."); return; }
+				s.rivals=next;
+				if (old==Share::Independent) s.rivalDoor=s.rivalCell=0;
+				s.TownFor(Rivals::City(i)).Success();
+				s.AddLedger(now,0,-cost,std::format("{}: {}",House(i).name,offer==Share::Owner?"buyout":"partnership"));
+				RivalHouse(i);
+			});
+		}
+
+		void SetPolicy(unsigned i)
+		{
+			Choices menu;
+			for (unsigned j=0;j<policies.size();++j) menu.Add(std::string(policies[j]),[i,j]{
+				auto& b=State::Get().rivals.branches[i];
+				b.Manage(static_cast<Policy>(j),Simulation::CurrentHour());
+				RivalHouse(i);
+			});
+			menu.Add("Back",[i]{ RivalHouse(i); });
+			menu.Open("One change per payout cycle.\nSteady: regular profits, +5 local demand.\nLocal network: half profits, +20 demand.\nSpeculation: 25% chance of no profit, otherwise 1.7x adjusted by market price. +5 demand.");
+		}
+	}
+
+	void RivalHouse(unsigned i)
+	{
+		if (i>=Rivals::none) return;
+		auto& s=State::Get();
+		const auto& book=s.rivals;
+		const auto& b=book.branches[i];
+		const auto& firm=Rivals::firms[i];
+		const auto& place=House(i);
+		const auto city=Rivals::City(i);
+		const auto now=Simulation::CurrentHour();
+		Choices menu;
+		auto body=std::format("{} in {}\n{}   {}\n",place.name,CityName(city),place.keeper,CategoryName(firm.goods));
+		if (b.share!=Share::Independent) {
+			body+=std::format("\n{}   {} gold in vault\nLast payment: {}   Next in {} hours\n{} weeks paid. Vault limit 50,000.",
+				b.share==Share::Owner?"Owned":"Partner",GoldText(b.balance),b.last,b.due>now?b.due-now:0u,b.weeks);
+			if (b.share==Share::Owner) {
+				body+=std::format("\n{}   Local demand +{}",policies[static_cast<unsigned>(b.policy)],book.DemandBonus(city));
+				if (now<b.lockedUntil) body+="\nPolicy locked until next payment.";
+				else menu.Add("Management",[i]{ SetPolicy(i); });
+			} else {
+				body+=std::format("\nRemaining share: {} gold at 1,500 XP.",GoldText(book.Quote(i,Share::Owner,now)));
+				if (s.xp>=1500) menu.Add("Buy out",[i]{ SignHouse(i,Share::Owner); });
+			}
+			menu.Add("My holdings",[]{ Portfolio(); });
+		} else if (book.target==i) {
+			body+=std::format("\nInfluence: {} / 3,000   {} hours left\n",book.points,book.deadline>now?book.deadline-now:0u);
+			if (book.points<Rivals::goal) {
+				body+="Earn 1 per gold sold at any counter. Local sales and matching goods each add 1 per gold.";
+				menu.Add("Businesses",Businesses);
+			} else {
+				body+=std::format("Partner: {} gold   Buyout: {} gold\nUp to 20% off at 6,000 influence.",
+					GoldText(book.Quote(i,Share::Partner,now)),GoldText(book.Quote(i,Share::Owner,now)));
+				if (s.xp<1500) body+="\nFull ownership requires 1,500 XP.";
+				if (Shops::AtRival(i)) {
+					menu.Add("Partnership",[i]{ SignHouse(i,Share::Partner); });
+					if (s.xp>=1500) menu.Add("Buy out",[i]{ SignHouse(i,Share::Owner); });
+				} else {
+					body+=std::format("\nMeet {} inside or reopen this page there.",place.keeper);
+					menu.Add("Find door",[i]{ Notify(Shops::LocateRival(i)?"Entrance found. Track A Rival's Price.":"Stand outside the target business and try again."); });
+				}
+			}
+			menu.Add("Withdraw",[i]{
+				Show("End the challenge? All influence with this rival will be lost.",{"Withdraw","Keep going"},[i](std::uint8_t n){
+					auto& state=State::Get();
+					if (!n && state.rivals.target==i) {
+						state.rivals.Clear();
+						state.rivalDoor=state.rivalCell=0;
+					}
+					Houses();
+				});
+			});
+		} else {
+			body+=std::format("\nBuyout: {} gold   Base profit: {} weekly\nPartnership: {} gold for 25% of profits.\n",GoldText(firm.price),firm.weekly,GoldText(firm.price*3/10));
+			if (book.target!=Rivals::none) body+="Finish your active challenge first.";
+			else if (!s.HasLicense(city)) {
+				body+="You need a local trade license.";
+				menu.Add("License",[city]{ LicenseNeeded(city); });
+			} else if (s.xp<250 || s.shops.empty()) body+="Reach 250 XP and open a counter.";
+			else {
+				body+="Stand outside this business to start. Earn 3,000 influence and sign within 14 days. Entry is free.";
+				menu.Add("Challenge",[i]{
+					auto& state=State::Get();
+					if (state.rivals.target!=Rivals::none || state.xp<250 || state.shops.empty() || !state.HasLicense(Rivals::City(i))) return;
+					if (!Shops::LocateRival(i)) { Notify(std::format("Stand outside {} in {}.",House(i).name,CityName(Rivals::City(i)))); return; }
+					if (state.rivals.Start(i,Simulation::CurrentHour())) RivalHouse(i);
+				});
+			}
+			menu.Add("Other firms",[i]{ RivalCity(i/2); });
+		}
+		menu.Add("Back",Houses);
+		menu.Open(body);
+	}
+
+	namespace
+	{
 		void OpenStall()
 		{
 			if (auto* stall = State::Get().StallOf()) { OpenShop(stall->id); return; }
@@ -1188,10 +1394,16 @@ namespace ECO::Menus
 			Choices menu;
 			menu.Add("Market report", [] { ShowMarketHolds(); });
 			menu.Add("Guild contracts", Guild);
+			menu.Add("Rival houses", Houses);
 			menu.Add("Investments", Investments);
 			menu.Add("Caravans", [] { Routes(); });
 			menu.Add("Back", OpenFromHotkey);
-			menu.Open("Trade\nCheck prices, take a contract or invest your earnings.");
+			const auto& book=State::Get().rivals;
+			std::string text="Trade\nCheck prices, seek contracts or acquire a business.";
+			if (book.target<Rivals::none)
+				text+=std::format("\n{}   {} influence   {}",House(book.target).name,book.points,
+					book.points>=Rivals::goal?"Ready to negotiate":"Challenge underway");
+			menu.Open(text);
 		}
 	}
 

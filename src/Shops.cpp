@@ -264,6 +264,13 @@ namespace ECO::Shops
 					} else if (!g_speakerName.empty()) {
 						SKSE::GetTaskInterface()->AddTask([speakerID = g_speakerID, name = std::exchange(g_speakerName, std::string{})]() {
 							if (ReviewLease(name)) return;
+							const auto& book = State::Get().rivals;
+							const auto i = book.target;
+							if (i < Rivals::none && book.points >= Rivals::goal && AtRival(i) &&
+								name == Sites::markets[i/2][i%2].keeper) {
+								Menus::RivalHouse(i);
+								return;
+							}
 							auto hold = HoldForLicenseSeller(name);
 							for (std::size_t i = 0; i < kStewards.size(); ++i)
 								if (speakerID == kStewards[i]) hold = static_cast<Hold>(i);
@@ -630,17 +637,58 @@ namespace ECO::Shops
 
 	static RE::TESObjectREFR* MarketTarget(Hold city);
 
+	bool AtRival(unsigned index)
+	{
+		auto& s=State::Get();
+		auto* player=RE::PlayerCharacter::GetSingleton();
+		auto* cell=player ? player->GetParentCell() : nullptr;
+		return index<Rivals::none && s.rivals.target==index && cell && cell->IsInteriorCell() &&
+			cell->GetFormID()==s.rivalCell && !player->IsDead() && !player->IsInCombat();
+	}
+
+	static void RivalGuide(RE::TESDataHandler* data)
+	{
+		auto& s=State::Get();
+		const auto i=s.rivals.target;
+		auto* quest=data->LookupForm<RE::TESQuest>(0x82B,kPluginFile);
+		if (!quest) return;
+		if (!quest->IsRunning()) {
+			if (i<Rivals::none) quest->Start();
+			return;
+		}
+		float step=0;
+		RE::TESObjectREFR* target=nullptr;
+		if (i<Rivals::none) {
+			if (s.rivals.points<Rivals::goal) {
+				step=10;
+				Shop* seller=nullptr;
+				for (auto& shop:s.shops)
+					if (!seller || shop.hold==Rivals::City(i)) seller=&shop;
+				if (seller) target=IsTending(*seller) ? Counter(*seller) : Address(*seller);
+			} else {
+				step=20;
+				if (!AtRival(i) && s.rivalDoor) target=RE::TESForm::LookupByID<RE::TESObjectREFR>(s.rivalDoor);
+			}
+		}
+		if (auto* events=SKSE::GetModCallbackEventSource()) {
+			SKSE::ModCallbackEvent event{ "TradeEmpireRivals", "", step, target };
+			events->SendEvent(&event);
+		}
+	}
+
 	void GuideTick()
 	{
 		// Send periodically so a newly started quest or reloaded VM can recover a missed event.
 		auto& s = State::Get();
-		if (s.guideCity >= 5) return;
 		static auto next = std::chrono::steady_clock::time_point{};
 		const auto now = std::chrono::steady_clock::now();
 		if (now < next) return;
 		next = now + std::chrono::seconds(2);
 		auto* data = RE::TESDataHandler::GetSingleton();
-		auto* quest = data ? data->LookupForm<RE::TESQuest>(0x825, kPluginFile) : nullptr;
+		if (!data) return;
+		RivalGuide(data);
+		if (s.guideCity >= 5) return;
+		auto* quest = data->LookupForm<RE::TESQuest>(0x825, kPluginFile);
 		if (!quest) return;
 		if (!quest->IsRunning()) {
 			if (!quest->IsCompleted()) quest->Start();
@@ -995,6 +1043,22 @@ namespace ECO::Shops
 		for (const auto& door : MarketDoors(player,city))
 			if (door.id) return RE::TESForm::LookupByID<RE::TESObjectREFR>(door.id);
 		return nullptr;
+	}
+
+	bool LocateRival(unsigned index)
+	{
+		if (index>=Rivals::none) return false;
+		auto& state=State::Get();
+		if (state.rivals.target!=Rivals::none && state.rivals.target!=index) return false;
+		auto* player=RE::PlayerCharacter::GetSingleton();
+		const auto hold=Rivals::City(index);
+		if (!player || player->IsInCombat() || player->IsDead() || MarketCityAt(player)!=hold ||
+			!player->GetParentCell() || player->GetParentCell()->IsInteriorCell()) return false;
+		const auto door=MarketDoors(player,hold)[index%2];
+		if (!door.id || !door.cell) return false;
+		state.rivalDoor=door.id;
+		state.rivalCell=door.cell;
+		return true;
 	}
 
 	static bool Taken(RE::FormID cell, std::uint64_t moving)

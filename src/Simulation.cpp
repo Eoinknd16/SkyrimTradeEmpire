@@ -122,7 +122,7 @@ namespace ECO::Simulation
 				}
 				const auto category = static_cast<Category>(c);
 				const auto featured = Contracts::Event(a_shop.hold, a_hour).Wants(category);
-				const auto demand = state.TownFor(a_shop.hold).Demand(featured);
+				const auto demand = state.TownFor(a_shop.hold).Demand(featured) + state.rivals.DemandBonus(a_shop.hold);
 				const double mean = CustomerPool(a_shop.hold, category) / kOpenHours * share * income * demand / 100.0;
 				const std::uint64_t key = (static_cast<std::uint64_t>(a_shop.id) << 8) | c;
 				const int buyers = Poisson(mean, state.seed, a_hour, key);
@@ -263,6 +263,24 @@ namespace ECO::Simulation
 			if (hourOfDay == 0) {
 				for (auto& town : state.towns) town.Midnight();
 			}
+			if (state.rivals.Expire(a_hour)) {
+				state.rivalDoor=state.rivalCell=0;
+				Notify("Your rival kept the market. Start another challenge under Trade > Rival houses.");
+			}
+			for (unsigned i=0; i<Rivals::none; ++i) {
+				auto& b=state.rivals.branches[i];
+				if (!b.due || a_hour<b.due) continue;
+				const auto hold=Rivals::City(i);
+				const auto goods=Rivals::firms[i].goods;
+				const int rate=Settings::Get().regionalPrices ? Coop::MarketRate(hold,goods) : Market::kNormal;
+				const auto roll=Roll(state.seed,b.due,i,0xF113) < 0.25 ? 0u : 1u;
+				const int amount=b.Payout(i,state.TownFor(hold).prosperity,Contracts::Event(hold,a_hour).Wants(goods),rate,roll);
+				if (b.Credit(a_hour,amount)) {
+					const auto name=Sites::markets[i/2][i%2].name;
+					state.AddLedger(a_hour,0,0,std::format("{}: {} gold credited to branch",name,b.last));
+					if (b.balance==Rivals::vault) Notify(std::format("{} vault full. Collect profits under Rival houses.",name));
+				}
+			}
 			for (unsigned i = 0; i < state.stakes.size(); ++i) {
 				auto& stake = state.stakes[i];
 				if (!stake.due || a_hour < stake.due) continue;
@@ -330,6 +348,12 @@ namespace ECO::Simulation
 	void RecordMarketSale(Shop& a_shop, Category a_category, std::int32_t a_count, std::int32_t gold, std::uint32_t hour)
 	{
 		auto& state = State::Get();
+		if (a_count>0 && state.rivals.Sale(hour,a_shop.hold,a_category,gold)) {
+			const auto i=state.rivals.target;
+			const auto& place=Sites::markets[i/2][i%2];
+			Notify(std::format("{} will negotiate. Visit {} inside before the deadline.",place.keeper,place.name));
+			state.AddLedger(hour,0,0,std::format("{} will discuss a buyout",place.name));
+		}
 		const int reward = a_shop.job.Sale(hour, a_category, a_count, gold);
 		if (reward > 0) {
 			// A guild grant is separate from sales and therefore never feeds another contract.

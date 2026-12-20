@@ -1,3 +1,4 @@
+#include "Rivals.h"
 #include "Sites.h"
 #include "Contracts.h"
 #include <cstring>
@@ -103,8 +104,64 @@ namespace
 	}
 }
 
+static void TestRivals()
+{
+	using namespace ECO;
+	using namespace ECO::Rivals;
+	Book book;
+	Check(book.Valid() && !book.Start(none,1),"empty and invalid rival");
+	for (unsigned i=0;i<none;++i) {
+		auto& branch=book.branches[i];
+		const auto city=City(i);
+		const auto goods=firms[i].goods;
+		const auto away=city==Hold::Whiterun?Hold::Rift:Hold::Whiterun;
+		auto other=goods==Category::Misc?Category::Food:Category::Misc;
+		Check(book.Start(i,100) && !book.Start(i,101),"one challenge");
+		Check(!book.Sale(100,city,goods,-1) && !book.points,"no negative sales");
+		Check(!book.Sale(101,away,other,100) && book.points==100,"export sales");
+		Check(!book.Sale(102,city,other,100) && book.points==300,"local boost");
+		Check(!book.Sale(102,away,goods,150) && book.points==600,"specialty boost");
+		Check(!book.Quote(i,Share::Partner,102),"no early shares");
+		Check(book.Sale(103,city,goods,800) && book.points==goal,"local specialty");
+		Check(book.Quote(i,Share::Owner,103)==firms[i].price,"standard price");
+		Check(!book.Sale(104,city,goods,INT32_MAX) && book.points==cap,"cap influence and notify once");
+		Check(!book.Sign(i,Share::Owner,104,firms[i].price),"reject stale price");
+		Check(!book.Quote(i,Share::Owner,book.deadline) && book.Expire(book.deadline),"deadline exclusive");
+		Check(book.Start(i,500) && book.Sale(500,city,goods,2000),"retry");
+		const auto cost=book.Quote(i,Share::Partner,501);
+		Check(cost==firms[i].price*24/100 && book.Sign(i,Share::Partner,501,cost),"discounted stake");
+		Check(book.target==none && !book.Start(i,502) && book.Valid(),"partner is persistent");
+		Check(!branch.Credit(501,1) && branch.Credit(501+week,branch.Payout(i,0,false,10000,0)),"first week");
+		Check(branch.balance==firms[i].weekly/4 && !branch.Credit(501+week,9),"no duplicate payment");
+		Check(book.Start((i+1)%none,800)==(i+1<none),"parallel negotiation");
+		const int rest=book.Quote(i,Share::Owner,800);
+		Check(rest==firms[i].price*7/10 && book.Sign(i,Share::Owner,800,rest),"purchase remainder");
+		Check(!book.Sign(i,Share::Owner,800,rest) && book.target==(i+1<none?i+1:none),"preserve other challenge");
+		book.Clear();
+		Check(branch.Collect()==firms[i].weekly/4 && !branch.Collect(),"collect once");
+		Check(branch.Manage(Policy::Speculate,800) && !branch.Manage(Policy::Network,801),"policy locked until next payment");
+		Check(!branch.Payout(i,25,true,12500,0) && branch.Payout(i,25,true,12500,1)>firms[i].weekly,"risk reward");
+		Check(branch.Credit(840,0) && branch.Manage(Policy::Network,841),"new cycle unlocks management");
+		Check(branch.Payout(i,0,false,10000,1)==firms[i].weekly/2,"network cost");
+		Check(book.DemandBonus(city)==20*(1+int(i%2)),"local demand only");
+		branch.balance=vault-5;
+		Check(branch.Credit(9000,100) && branch.balance==vault && branch.last==5 && branch.due>9000,"cap and skipped periods");
+		Check(book.Valid(),"complete valid book");
+	}
+	Book bad;
+	bad.target=999;
+	Check(!bad.Valid(),"invalid city");
+	bad.Clear();
+	bad.branches[3].policy=Policy::Speculate;
+	Check(!bad.Valid(),"independent management");
+	Book direct;
+	Check(direct.Start(0,100) && direct.Sale(101,Hold::Whiterun,Category::Misc,2000) &&
+		direct.Sign(0,Share::Owner,102,8000) && direct.DemandBonus(Hold::Whiterun)==5,"direct buyout");
+}
+
 int main()
 {
+	TestRivals();
 	TestGuild();
 	using namespace ECO::Sites;
 	for (const auto* name : {"commontable01.nif", "commontablesquare02.nif", "nobletable.nif", "farmtable03.nif"})

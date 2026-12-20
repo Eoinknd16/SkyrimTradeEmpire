@@ -8,7 +8,7 @@ namespace ECO::Serialization
 	{
 		constexpr std::uint32_t kUniqueID = 'ECON';
 		constexpr std::uint32_t kRecordState = 'ESTA';
-		constexpr std::uint32_t kStateVersion = 11;  // 2: shop uid + party discount, party shops, purchases; 3: trade licenses; 4: regional supply; 5: authenticated shops and receipts
+		constexpr std::uint32_t kStateVersion = 12;  // 2: shop uid + party discount, party shops, purchases; 3: trade licenses; 4: regional supply; 5: authenticated shops and receipts
 
 		template <class T>
 		bool Write(SKSE::SerializationInterface* a_intfc, const T& a_value)
@@ -196,6 +196,21 @@ namespace ECO::Serialization
 				Write(a_intfc,d.anchor);
 				Write(a_intfc,d.door);
 				Write(a_intfc,d.cell);
+			}
+			const auto& book = state.rivals;
+			Write(a_intfc,book.target);
+			Write(a_intfc,book.deadline);
+			Write(a_intfc,book.points);
+			Write(a_intfc,state.rivalDoor);
+			Write(a_intfc,state.rivalCell);
+			for (const auto& b : book.branches) {
+				Write(a_intfc,b.share);
+				Write(a_intfc,b.policy);
+				Write(a_intfc,b.due);
+				Write(a_intfc,b.balance);
+				Write(a_intfc,b.last);
+				Write(a_intfc,b.weeks);
+				Write(a_intfc,b.lockedUntil);
 			}
 			SKSE::log::info("Saved {} shop(s), {} party shop(s), {} pending purchase(s)", state.shops.size(), state.remoteShops.size(), state.pending.size());
 		}
@@ -429,6 +444,23 @@ namespace ECO::Serialization
 						door && cell && a_intfc->ResolveFormID(door,d.door) && a_intfc->ResolveFormID(cell,d.cell) &&
 						!state.Storefront()) state.draft = d;
 				}
+			}
+			if (a_version>=12) {
+				Rivals::Book book;
+				RE::FormID door{}, cell{};
+				bool ok=Read(a_intfc,book.target) && Read(a_intfc,book.deadline) &&
+					Read(a_intfc,book.points) && Read(a_intfc,door) && Read(a_intfc,cell);
+				for (auto& b : book.branches) {
+					ok=ok && Read(a_intfc,b.share) && Read(a_intfc,b.policy) && Read(a_intfc,b.due) &&
+						Read(a_intfc,b.balance) && Read(a_intfc,b.last) && Read(a_intfc,b.weeks) && Read(a_intfc,b.lockedUntil);
+				}
+				if (ok && book.Valid()) {
+					state.rivals=book;
+					if (book.target!=Rivals::none && door && cell) {
+						a_intfc->ResolveFormID(door,state.rivalDoor);
+						a_intfc->ResolveFormID(cell,state.rivalCell);
+					}
+				} else SKSE::log::warn("Invalid rivalry data. Keeping the original shops.");
 			}
 			return true;
 		}

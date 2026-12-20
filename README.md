@@ -2,13 +2,27 @@
 
 An SKSE plugin that lets you run your own business in Skyrim, from a market stall up to a trading house. NPC customers buy your stock over game time, and you collect the gold.
 
-> **Status: 0.9.4 Market Tables beta, experimental.** Built for a private group and not yet tested in-game. Back up your saves.
+> **Status: 0.10.0 Rival Houses beta, experimental.** Built for a private group and not yet tested in-game. Back up your saves.
 
 ## Quick start for the Market Sites beta
 
-Install the entire inner TradeEmpire.zip on each PC, including the updated ESP. Back up the .ess and matching .skse before testing. This version reads older saves and writes schema 11. Restore both backups to roll back. Use matching builds in co-op.
+Install the entire inner TradeEmpire.zip on each PC, including the updated ESP. Back up the .ess and matching .skse before testing. This version reads older saves and writes schema 12. Restore both backups to roll back. Use matching builds in co-op.
 
-## F10 in 0.9.4
+## Rival Houses in 0.10.0
+
+**F10 > Trade > Rival houses > Find rivals** lists ten businesses across Whiterun, Windhelm, Riften, Solitude and Markarth. Your first challenge requires 250 merchant XP, a counter anywhere and a license in the target city. Challenges are free. Only one can run at a time.
+
+1. Stand outside the chosen business, for example Belethor’s in Whiterun, and choose **Challenge**. Track **A Rival’s Price** in the journal. The game checks the entrance and linked interior before the clock starts.
+2. Within 14 game days, earn 3,000 influence **and sign**. Every gold of NPC or confirmed party sales at your counters earns one point. Add another for selling locally and another for matching the firm's specialty. For instance, 1,000 gold of miscellaneous goods in Whiterun earns 3,000 against Belethor. Grants, shipments and dividends earn none. The marker suggests a counter, but sales elsewhere count too.
+3. At 3,000 influence, the marker switches to the entrance. Talk to the keeper inside and close dialogue. For replacement keepers or translated names open **Trade > Rival houses > Active rival** inside. If a changed load order broke the marker, use **Find door** outside. Further sales earn up to 20% off the opening price at 6,000. Withdrawing or missing the deadline loses this challenge’s points. You can try again.
+4. Sign for a partnership at 30% of list price to earn a quarter of weekly profits, or buy outright at 1,500 XP. A partner can purchase the rest later for 70% of list price at 1,500 XP through **My holdings**. The first deal's discount applies only to that payment. Agreements are permanent.
+5. The first payment is due 168 game hours after signing. Town prosperity and events can raise profits. **Collect all** sends balances to your purse. Each branch holds up to 50,000 gold. Excess earnings are lost if the vault fills. Check **Ledger** for entries.
+
+Owners can change policy once per payout cycle. **Steady** pays normal profits. **Local network** pays half and adds 20 points to demand at your own counters in that city, up from 5 for other policies. **Speculation** risks a 25% chance of zero payout for 1.7 times profits adjusted for regional rates. Upgrading a partnership keeps its payout date and balance.
+
+Ownership covers the business income and management within Trade Empire. The existing keeper still runs the vanilla shop. Building access, vanilla stock, NPCs, quest records and your separate counter leases are unchanged. Challenges and ownership are local to each save. Two co-op players can acquire the same business independently. Install the same build on both machines.
+
+## F10 and furniture
 
 The first shortcut opens the business you are tending. **Businesses** lists your counters, available permits and lease papers. **Merchant quest** guides progression. **Trade** contains market reports, guild contracts, investments and caravans. **Party shops** lists nearby friends’ shops.
 
