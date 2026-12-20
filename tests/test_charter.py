@@ -21,9 +21,10 @@ def records(data):
 
 def test_charter():
     entries = list(records(make_esp.build()))
-    assert struct.unpack_from("<II", entries[0][2], 10) == (len(entries)-1, 0x82A)
+    assert struct.unpack_from("<II", entries[0][2], 10) == (len(entries)-1, 0x82B)
     counters = {fid: data for sig, fid, data in entries if sig == b"ACTI"}
-    assert len(counters) == 10
+    assert len(counters) == 11
+    assert b"TE_TableMarketDesk" in counters[0x100082A]
     for local, name, bounds in [(0x826, "MarketDesk", (-35, -18, 0, 35, 18, 82)),
                                  (0x827, "CountingBox", (-14, -11, 0, 14, 10, 17))]:
         record = counters[0x1000000 | local]

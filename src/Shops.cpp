@@ -40,19 +40,51 @@ namespace ECO::Shops
 			RE::TESObjectACTI* base{};
 			float scale{1}, lift{};
 		};
-		Alternative simple[2]{};
+		Alternative simple[2]{}, table{};
+
+		std::string ModelFile(const char* model)
+		{
+			std::string path(model ? model : "");
+			for (auto& ch : path) ch=static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+			return path.substr(path.find_last_of("/\\")+1);
+		}
+
+		Alternative* Alternate(bool desk, Sites::Style style)
+		{
+			if (style == Sites::Style::Table) return desk ? &table : nullptr;
+			return style == Sites::Style::Plain ? &simple[desk] : nullptr;
+		}
 
 		void PrepareModels()
 		{
 			auto* data = Data();
 			if (!data) return;
+			// Bind paths to Trade Empire activators only. Pick the tallest table
+			// that still fits, using the form ID to break ties consistently.
+			float bestHeight = 0;
+			RE::FormID bestID = 0;
+			auto* tableBase = data->LookupForm<RE::TESObjectACTI>(0x82A,kPluginFile);
+			if (tableBase) {
+				for (auto* object : data->GetFormArray<RE::TESObjectSTAT>()) {
+					if (!object || object->GetFormID() >= 0x01000000) continue;
+					const char* model = object->GetModel();
+					if (!Sites::TableModel(ModelFile(model))) continue;
+					const auto& lo = object->boundData.boundMin;
+					const auto& hi = object->boundData.boundMax;
+					const float scale = Sites::ModelScale(true,true,lo.x,lo.y,lo.z,hi.x,hi.y,hi.z);
+					const float height = (hi.z-lo.z)*scale;
+					if (!scale || height < bestHeight || (height == bestHeight && object->GetFormID() >= bestID)) continue;
+					tableBase->SetModel(model);
+					table = {tableBase,scale,-lo.z*scale};
+					bestHeight = height;
+					bestID = object->GetFormID();
+				}
+				if (table.base) SKSE::log::info("Market table {:08X} at scale {}",bestID,table.scale);
+			}
 			for (auto* object : data->GetFormArray<RE::TESObjectCONT>()) {
 				if (!object || object->GetFormID() >= 0x01000000) continue;
 				const char* model = object->GetModel();
-				if (!model || !*model) continue;
-				std::string path(model);
-				for (auto& ch : path) ch=static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
-				const auto file = path.substr(path.find_last_of("/\\")+1);
+				const auto file = ModelFile(model);
 				const bool desk = file=="barrel01.nif" || file=="barrel02.nif" || file=="barrelfood01.nif";
 				if (!desk && file!="strongbox01.nif") continue;
 				auto& choice = simple[desk];
@@ -60,12 +92,8 @@ namespace ECO::Shops
 				auto* base = data->LookupForm<RE::TESObjectACTI>(desk ? 0x828 : 0x829,kPluginFile);
 				const auto& lo=object->boundData.boundMin;
 				const auto& hi=object->boundData.boundMax;
-				const float w=static_cast<float>(std::max(std::abs(int(lo.x)),std::abs(int(hi.x))));
-				const float d=static_cast<float>(std::max(std::abs(int(lo.y)),std::abs(int(hi.y))));
-				const float height=static_cast<float>(hi.z-lo.z);
-				if (!base || w<1 || d<1 || height<1) continue;
-				const float scale=std::min({1.f,(desk?34.f:14.f)/w,(desk?18.f:10.f)/d,(desk?81.f:17.f)/height});
-				if (scale<0.2f) continue;
+				const float scale=Sites::ModelScale(desk,false,lo.x,lo.y,lo.z,hi.x,hi.y,hi.z);
+				if (!base || !scale) continue;
 				base->SetModel(model);
 				choice={base,scale,-lo.z*scale};
 				SKSE::log::info("Plain {} model {} at scale {}",desk?"stand":"till",model,scale);
@@ -77,7 +105,8 @@ namespace ECO::Shops
 		{
 			if (!base) return false;
 			auto* data = Data();
-			return base==Furniture(desk) || (data && base==data->LookupForm(desk ? 0x828 : 0x829,kPluginFile));
+			return base==Furniture(desk) || (data && (base==data->LookupForm(desk ? 0x828 : 0x829,kPluginFile) ||
+				(desk && base==data->LookupForm(0x82A,kPluginFile))));
 		}
 
 		RE::TESObjectREFR* ChestInSlot(std::uint32_t a_slot)
@@ -837,11 +866,54 @@ namespace ECO::Shops
 
 	bool PlainAvailable(bool stand) { return simple[stand].base != nullptr; }
 
-	static bool ReplaceFixture(Shop& shop, RE::NiPoint3 position, float yaw, bool plain)
+	bool TableAvailable() { return table.base != nullptr; }
+
+	Sites::Style CurrentStyle(const Shop& shop)
+	{
+		auto* ref = Counter(shop);
+		if (shop.venue && ref) {
+			auto* base = ref->GetBaseObject();
+			if (base == table.base) return Sites::Style::Table;
+			if (base == simple[shop.tier == Tier::Stall].base) return Sites::Style::Plain;
+		}
+		return Sites::Style::Custom;
+	}
+
+	// A saved reference can have collision without a drawable scene. Check
+	// on demand when the player opens Furniture, after cell attachment.
+	static bool HasGeometry(RE::NiAVObject* object, unsigned depth)
+	{
+		if (!object || object->GetAppCulled() || depth > 12) return false;
+		if (object->AsGeometry()) return true;
+		if (auto* node = object->AsNode()) {
+			for (auto& child : node->GetChildren()) {
+				if (HasGeometry(child.get(),depth+1)) return true;
+			}
+		}
+		return false;
+	}
+
+	std::string FixtureStatus(const Shop& shop)
+	{
+		auto* ref = Counter(shop);
+		if (!ref) return "Packed";
+		auto* root = ref->Get3D();
+		const bool geometry = HasGeometry(root,0);
+		SKSE::log::info("Furniture {:08X} base {:08X} loaded={} geometry={} disabled={}",
+			ref->GetFormID(),ref->GetBaseObject()->GetFormID(),root!=nullptr,geometry,ref->IsDisabled());
+		if (ref->IsDisabled()) return "Disabled. Try Rebuild here.";
+		if (!root) return "Model not loaded. Try Rebuild here or change style.";
+		if (!geometry) return "No active shapes. Change style or pack the piece.";
+		return "Model loaded. If invisible, try another style.";
+	}
+
+	static bool ReplaceFixture(Shop& shop, RE::NiPoint3 position, float yaw, Sites::Style style)
 	{
 		auto* player = RE::PlayerCharacter::GetSingleton();
 		const bool desk = shop.tier == Tier::Stall;
-		auto* base = plain ? simple[desk].base : Furniture(desk);
+		auto* alt = Alternate(desk,style);
+		if (style != Sites::Style::Custom && (!alt || !alt->base)) return false;
+		auto* base = alt ? alt->base : Furniture(desk);
 		if (!player || !base || !shop.venue || !IsTending(shop) || StockEditing(shop.id)) return false;
 		auto* old = Counter(shop);
 		auto placed = player->PlaceObjectAtMe(base,true);
@@ -849,9 +921,9 @@ namespace ECO::Shops
 		// Reattach the scene at its final transform. Avoid leaving the visual
 		// node at the player while Havok has already moved to the selected bay.
 		placed->Disable();
-		if (plain) {
-			position.z += simple[desk].lift;
-			placed->SetScale(simple[desk].scale);
+		if (alt) {
+			position.z += alt->lift;
+			placed->SetScale(alt->scale);
 		}
 		placed->SetPosition(position);
 		placed->SetAngle(RE::NiPoint3{0,0,yaw});
@@ -865,12 +937,12 @@ namespace ECO::Shops
 		}
 		shop.counterRef = placed->GetFormID();
 		if (old) { old->Disable(); old->SetDelete(true); }
-		SKSE::log::info("Fixture {:08X} base {:08X} plain={} at ({},{},{})",shop.counterRef,
-			base->GetFormID(),plain,position.x,position.y,position.z);
+		SKSE::log::info("Fixture {:08X} base {:08X} style={} at ({},{},{})",shop.counterRef,
+			base->GetFormID(),static_cast<int>(style),position.x,position.y,position.z);
 		return true;
 	}
 
-	void Rebuild(std::uint64_t uid, bool plain)
+	void Rebuild(std::uint64_t uid, Sites::Style style)
 	{
 		auto* shop = State::Get().FindShopByUid(uid);
 		if (!shop || !shop->venue || !IsTending(*shop) || StockEditing(shop->id)) return;
@@ -882,22 +954,21 @@ namespace ECO::Shops
 			Notify("Return to the furniture or pack it and choose a new spot.");
 			return;
 		}
-		const auto& alternate=simple[desk];
 		auto pos=old->GetPosition();
-		if (old->GetBaseObject()==alternate.base) pos.z-=alternate.lift;
-		if (ReplaceFixture(*shop,pos,old->GetAngleZ(),plain))
+		if (auto* alt = Alternate(desk,CurrentStyle(*shop))) pos.z -= alt->lift;
+		if (ReplaceFixture(*shop,pos,old->GetAngleZ(),style))
 			Notify("Furniture replaced in place. Your stock and gold are unchanged.");
 		else Notify("Could not replace the furniture. Your old setup is unchanged.");
 	}
 
-	bool Fit(std::uint64_t uid, const FixtureSite& proposal)
+	bool Fit(std::uint64_t uid, const FixtureSite& proposal, Sites::Style style)
 	{
 		auto* shop = State::Get().FindShopByUid(uid);
 		if (!shop || !shop->venue || StockEditing(shop->id)) return false;
 		for (const auto& site : FixtureSites(*shop)) {
 			if (site.index!=proposal.index || site.position.GetDistance(proposal.position)>1.f ||
 				std::abs(site.yaw-proposal.yaw)>0.01f) continue;
-			if (!ReplaceFixture(*shop,site.position,site.yaw,false)) break;
+			if (!ReplaceFixture(*shop,site.position,site.yaw,style)) break;
 			Notify("Activate the stand or till to manage your business.");
 			return true;
 		}

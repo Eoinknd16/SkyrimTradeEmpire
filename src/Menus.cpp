@@ -470,7 +470,7 @@ namespace ECO::Menus
 				"The permit is used up: a new stall costs {} gold.",
 				Shops::kStallPermit);
 			if (shop->job.due) body += "\nClosing cancels your active contract.";
-			Show(body, { "Pack up", "Cancel" }, [a_shopId](std::uint8_t a_button) {
+			Show(body, { shop->tier == Tier::Stall ? "Close stall" : "End lease", "Cancel" }, [a_shopId](std::uint8_t a_button) {
 				if (a_button == 0) {
 					Shops::PackUp(a_shopId);
 				} else {
@@ -538,7 +538,7 @@ namespace ECO::Menus
 					}
 					if (uid) terms += "\nTransfer the business here without charge?";
 					else if (pitch) terms += "\nPermit 300 gold. Weekly dues 25 gold plus tax.";
-					else terms += std::format("\nSpeak to {} inside or use Rent storefront indoors. Signing costs 2,000 gold, then 100 a week plus tax.",place.keeper);
+					else terms += std::format("\nSpeak to {} inside or use Review lease indoors. Signing costs 2,000 gold, then 100 a week plus tax.",place.keeper);
 					Show(terms,{uid ? "Transfer" : (pitch ? "Buy permit" : "Inspect premises"), "Cancel"},
 						[hold,type,uid,site,pitch](std::uint8_t answer) {
 							if (answer) return;
@@ -729,7 +729,19 @@ namespace ECO::Menus
 			});
 		}
 
-		void PlaceFurniture(std::uint64_t uid, std::size_t first = 0)
+		using Style = Sites::Style;
+
+		std::string StyleName(bool stand, Style style)
+		{
+			if (style == Style::Table) return "Market table";
+			if (style == Style::Plain) return stand ? "Barrel" : "Strongbox";
+			return stand ? "Merchant stand" : "Merchant till";
+		}
+
+		void FurnitureMenu(std::uint64_t uid);
+		void ChooseStyle(std::uint64_t uid);
+
+		void PlaceFurniture(std::uint64_t uid, Style style, std::size_t first = 0)
 		{
 			auto* shop = State::Get().FindShopByUid(uid);
 			if (!shop || !shop->venue || !Shops::IsTending(*shop)) return;
@@ -742,8 +754,7 @@ namespace ECO::Menus
 			if (sites.empty()) body += stand ?
 				"\nNo clear bay. Stand closer to the entrance and away from the stall positions." :
 				"\nNo clear surface. Move closer to a wide, empty counter and face it squarely.";
-			body += placed ? "\nMoving or packing leaves your stock and earnings in place." :
-				"\nNo charge. You can still trade without furniture.";
+			body += "\nStyle: " + StyleName(stand, style);
 			if (first >= sites.size()) first = 0;
 			const auto end = std::min(first + 4, sites.size());
 			Choices menu;
@@ -751,11 +762,41 @@ namespace ECO::Menus
 				const auto site = sites[i];
 				constexpr std::array<std::string_view,4> labels{"Near edge","Near centre","Far centre","Far edge"};
 				menu.Add(std::string(stand ? Sites::bays[site.index].name : labels[site.index]),
-					[uid, site] { Shops::Fit(uid, site); });
+					[uid, site, style] { Shops::Fit(uid, site, style); });
 			}
-			if (end < sites.size()) menu.Add("More", [uid, end] { PlaceFurniture(uid, end); });
-			if (first) menu.Add("Previous", [uid] { PlaceFurniture(uid); });
-			menu.Add("Back", [id = shop->id] { Premises(id); });
+			if (end < sites.size()) menu.Add("More", [uid, style, end] { PlaceFurniture(uid, style, end); });
+			if (first) menu.Add("Previous", [uid, style] { PlaceFurniture(uid, style); });
+			menu.Add("Back", [uid, placed] {
+				if (placed) FurnitureMenu(uid);
+				else ChooseStyle(uid);
+			});
+			menu.Open(body);
+		}
+
+		void ChooseStyle(std::uint64_t uid)
+		{
+			auto* shop = State::Get().FindShopByUid(uid);
+			if (!shop || !shop->venue || !Shops::IsTending(*shop)) return;
+			const bool stand = shop->tier == Tier::Stall;
+			const bool placed = Shops::Counter(*shop) != nullptr;
+			Choices menu;
+			auto add = [&](Style style) {
+				menu.Add(StyleName(stand,style), [uid, placed, style] {
+					if (placed) Shops::Rebuild(uid,style);
+					else PlaceFurniture(uid,style);
+				});
+			};
+			if (stand && Shops::TableAvailable()) add(Style::Table);
+			add(Style::Custom);
+			if (Shops::PlainAvailable(stand)) add(Style::Plain);
+			menu.Add("Back", [uid, id = shop->id, placed] {
+				if (placed) FurnitureMenu(uid);
+				else Premises(id);
+			});
+			auto body = placed ? std::string("Change style\nReplace the piece in its current spot.") :
+				std::string("Set out furniture\nChoose a style, then a location. No charge.");
+			if (stand && Shops::TableAvailable()) body += "\nMarket table uses a local Skyrim model.";
+			else if (Shops::PlainAvailable(stand)) body += stand ? "\nBarrel uses a Skyrim model." : "\nStrongbox uses a Skyrim model.";
 			menu.Open(body);
 		}
 
@@ -763,16 +804,18 @@ namespace ECO::Menus
 		{
 			auto* shop = State::Get().FindShopByUid(uid);
 			if (!shop || !shop->venue || !Shops::IsTending(*shop)) return;
-			if (!Shops::Counter(*shop)) { PlaceFurniture(uid); return; }
+			if (!Shops::Counter(*shop)) { ChooseStyle(uid); return; }
 			const bool stand = shop->tier == Tier::Stall;
+			const auto style = Shops::CurrentStyle(*shop);
 			Choices menu;
-			menu.Add("Rebuild here", [uid] { Shops::Rebuild(uid, false); });
-			if (Shops::PlainAvailable(stand))
-				menu.Add(stand ? "Use barrel" : "Use strongbox", [uid] { Shops::Rebuild(uid, true); });
-			menu.Add("Move", [uid] { PlaceFurniture(uid); });
+			if (Shops::PlainAvailable(stand) || (stand && Shops::TableAvailable()))
+				menu.Add("Change style", [uid] { ChooseStyle(uid); });
+			menu.Add("Rebuild here", [uid,style] { Shops::Rebuild(uid,style); });
+			menu.Add("Move", [uid,style] { PlaceFurniture(uid,style); });
 			menu.Add("Pack furniture", [uid] { Shops::Stow(uid); });
 			menu.Add("Back", [id = shop->id] { Premises(id); });
-			menu.Open("Furniture\nRebuild replaces the piece in its current spot. Packing removes only the furniture. Your business stays open.");
+			menu.Open(StyleName(stand,style) + "\n" + Shops::FixtureStatus(*shop) +
+				"\nPacking clears the spot and keeps your business open.");
 		}
 
 		void Premises(std::uint32_t id)
@@ -784,7 +827,7 @@ namespace ECO::Menus
 			auto body = ShopTitle(*shop) + "\nPremises";
 			if (shop->venue) {
 				menu.Add("Furniture", [uid = shop->uid] { FurnitureMenu(uid); });
-				body += Shops::Counter(*shop) ? "\nFurniture in place. Choose Furniture to repair or move it." :
+				body += Shops::Counter(*shop) ? "\nChoose Furniture to repair, change style or move." :
 					"\nFurniture packed. Choose Furniture to set it out for free.";
 			}
 			if (shop->tier == Tier::Stall) menu.Add("Choose site", [id] { MoveBusiness(id); });
@@ -971,8 +1014,9 @@ namespace ECO::Menus
 		if (s.guideCity >= 5) {
 			std::vector<std::string> choices;
 			for (int i = 0; i < 5; ++i) choices.emplace_back(CityName(static_cast<Hold>(i)));
-			choices.emplace_back("Cancel");
+			choices.emplace_back("Back");
 			Show("A Merchant's Charter\nChoose your market. Existing storefronts and deeds resume in their own city.", choices, [](std::uint8_t n) {
+				if (n == 5) OpenFromHotkey();
 				if (n >= 5) return;
 				auto& state = State::Get();
 				state.guideCity = n;
@@ -999,7 +1043,8 @@ namespace ECO::Menus
 			body += std::format("Visit your rented counter and choose Premises > Buy shop.\nXP {}/1500   Sales {}/5000\nReputation {}/40   Debt {}\nDeed: 10,000 gold.",s.xp,lease->lifetimeSales,static_cast<int>(lease->reputation),lease->debt);
 		} else if (step == 90) body += "At your owned counter, choose Premises > Improvements and install one upgrade.";
 		else body += "Charter complete. Your business can now run three counters.";
-		Show(body, {"Next action", "Close"}, [step, city](std::uint8_t n) {
+		Show(body, {"Next action", "Back"}, [step, city](std::uint8_t n) {
+			if (n == 1) OpenFromHotkey();
 			if (n || step != Shops::GuideStep()) return;
 			auto& state = State::Get();
 			if (step == 10) LicenseNeeded(city);
@@ -1009,8 +1054,9 @@ namespace ECO::Menus
 			}
 			else if (step == 30) OpenShop(state.StallOf()->id);
 			else if (step == 50) Lease();
-			else if (step == 60 || step == 80) OpenShop(state.Storefront()->id);
-			else if (step >= 90) OpenShop(state.OwnedShop()->id);
+			else if (step == 60 || step == 80) Premises(state.Storefront()->id);
+			else if (step == 90) Premises(state.OwnedShop()->id);
+			else if (step == 100) Businesses();
 			else Notify("Follow the steward marker in your journal.");
 		});
 	}
@@ -1083,14 +1129,15 @@ namespace ECO::Menus
 				buttons.push_back(std::format("{} ({:+}g)", CityName(o.destination), o.Margin()));
 			}
 			buttons.emplace_back(secondPage ? "Previous" : "More routes");
-			buttons.emplace_back("Close");
+			buttons.emplace_back("Back");
 			Show(body, buttons, [offers, first, uid = shop->uid](std::uint8_t n) {
 				if (n < 4) ConfirmRoute(uid, offers[first+n]);
 				else if (n == 4) Routes(first == 0);
+				else if (n == 5) Trade();
 			});
 			return;
 		}
-		Show(body, {"Close"}, [](std::uint8_t){});
+		Show(body, {"Back"}, [](std::uint8_t n){ if (!n) Trade(); });
 	}
 
 	namespace
@@ -1121,7 +1168,11 @@ namespace ECO::Menus
 			std::string body = "Businesses\n";
 			for (const auto& shop : state.shops) {
 				auto name = BusinessName(shop.tier);
-				body += std::format("\n{} in {}   {} gold", name, CityName(shop.hold), GoldText(shop.till));
+				body += std::format("\n{}   {} gold\n{}", name, GoldText(shop.till), CityName(shop.hold));
+				if (shop.venue) {
+					const auto& place = Sites::markets[static_cast<unsigned>(shop.hold)][shop.venue-1];
+					body += std::format("   {} {}",shop.tier == Tier::Stall ? "outside" : "inside",place.name);
+				}
 				menu.Add(name, [id = shop.id] { OpenShop(id); });
 			}
 			if (!state.StallOf()) menu.Add("Open stall", OpenStall);
@@ -1156,13 +1207,32 @@ namespace ECO::Menus
 			debt += shop.debt;
 			if (!local && Shops::IsTending(shop)) local = &shop;
 		}
-		if (!state.shops.empty()) body += std::format("\nTills: {} gold   Owed: {} gold", gold, debt);
-		if (local) menu.Add(BusinessName(local->tier), [id = local->id] { OpenShop(id); });
+		if (!state.shops.empty()) {
+			body += std::format("\n{}: {} gold", state.shops.size() == 1 ? "Till" : "All tills", GoldText(gold));
+			if (debt) body += "   Owed: " + GoldText(debt) + " gold";
+		}
+		if (local) {
+			menu.Add(BusinessName(local->tier), [id = local->id] { OpenShop(id); });
+			if (local->venue) {
+				const auto& place = Sites::markets[static_cast<unsigned>(local->hold)][local->venue-1];
+				body += std::format("\nHere: {}", place.name);
+				if (state.shops.size() > 1) body += "   Till: " + GoldText(local->till) + " gold";
+			}
+		}
 		else if (state.draft) menu.Add("Review lease", Lease);
 		else if (state.shops.empty()) menu.Add("Open stall", OpenStall);
 		if (state.draft) body += "\nLease waiting at " + std::string(Sites::markets[static_cast<unsigned>(state.draft->city)][state.draft->anchor].name) + ".";
 		else if (state.shops.empty()) body += "\nMerchant quest guides you to your first license and pitch.";
-		else if (local && local->venue && !Shops::Counter(*local)) body += "\nSet out furniture under Premises.";
+		else if (local && local->venue) {
+			auto* ref = Shops::Counter(*local);
+			if (!ref) body += "\nSet up under Premises > Furniture.";
+			else if (!ref->Get3D()) body += "\nModel missing. Check Premises > Furniture.";
+		}
+		else if (!local && state.shops.size() == 1) {
+			const auto& only = state.shops.front();
+			menu.Add(BusinessName(only.tier), [id = only.id] { OpenShop(id); });
+			body += "\nAway from your counter. Open it for directions and sales.";
+		}
 		menu.Add("Businesses", Businesses);
 		menu.Add("Merchant quest", Guide);
 		menu.Add("Trade", Trade);

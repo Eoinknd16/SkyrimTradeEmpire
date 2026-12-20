@@ -107,6 +107,19 @@ int main()
 {
 	TestGuild();
 	using namespace ECO::Sites;
+	for (const auto* name : {"commontable01.nif", "commontablesquare02.nif", "nobletable.nif", "farmtable03.nif"})
+		Check(TableModel(name), "plain table model accepted");
+	for (const auto* name : {"", ".nif", "commontable01.dds", "commontablebroken01.nif", "alchemytable.nif", "commontable01.nif.bak"})
+		Check(!TableModel(name), "reject unrelated table assets");
+	Check(ModelScale(true,true,-32,-18,0,32,18,65)==1.f, "normal table fits unchanged");
+	Check(!ModelScale(false,true,-32,-18,0,32,18,65), "no outdoor table in a till slot");
+	Check(!ModelScale(true,true,-150,-80,0,150,80,65), "avoid toy sized table");
+	Check(!ModelScale(true,false,3,4,0,3,7,10), "ignore malformed bounds");
+	for (int x : {18,32,44,55,72,90}) for (int y : {15,20,28,40,58}) {
+		const float scale = ModelScale(true,true,-x,-y,-3,x-5,y,68);
+		Check(!scale || (x*scale<=34.001f && y*scale<=18.001f && 71*scale>=34.f &&
+			71*scale<=81.001f && scale<=1.f), "table fits the footprint and remains usable");
+	}
 	for (const auto& bay : bays) {
 		const float span=std::hypot(bay.side,bay.forward);
 		Check(InReach(true,span,span) && std::abs(bay.side)>120.f,"stand remains near door outside entry lane");

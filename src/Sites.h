@@ -1,10 +1,36 @@
 #pragma once
 #include "Market.h"
 #include <cmath>
+#include <algorithm>
 #include <string_view>
 
 namespace ECO::Sites
 {
+	enum class Style { Custom, Plain, Table };
+
+	// Only plain tables. Avoid clutter sets, crafting stations and ruined models.
+	constexpr bool TableModel(std::string_view file)
+	{
+		if (!file.ends_with(".nif")) return false;
+		file.remove_suffix(4);
+		while (!file.empty() && file.back()>='0' && file.back()<='9') file.remove_suffix(1);
+		return file=="commontable" || file=="commontablesquare" || file=="commontableround" ||
+			file=="nobletable" || file=="farmtable" || file=="furntable" || file=="smalltable" ||
+			file=="commontablesmall" || file=="upperclasstable";
+	}
+
+	// Respect the surveyed footprint, including objects with an off-centre origin.
+	constexpr float ModelScale(bool stand, bool table, int x0, int y0, int z0, int x1, int y1, int z1)
+	{
+		if (x1<=x0 || y1<=y0 || z1<=z0 || (table && !stand)) return 0;
+		const auto w = static_cast<float>(std::max(-x0,x1));
+		const auto d = static_cast<float>(std::max(-y0,y1));
+		const auto h = static_cast<float>(z1-z0);
+		const float scale = std::min({1.f, (stand ? 34.f : 14.f)/w, (stand ? 18.f : 10.f)/d, (stand ? 81.f : 17.f)/h});
+		if (scale < 0.2f || (table && (h*scale < 34.f || (x1-x0)*scale < 32.f))) return 0;
+		return scale;
+	}
+
 	struct Landmark { std::string_view key, name, keeper, pitch; };
 	inline constexpr std::array<std::array<Landmark,2>,5> markets{{
 		{{ {"belethor","Belethor's","Belethor","General goods frontage"}, {"banneredmare","Bannered Mare","Hulda","Inn forecourt"} }},

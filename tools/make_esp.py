@@ -133,14 +133,16 @@ def hall(remote):
     ]))
 
 
-def fixture(stand, plain=False):
+def fixture(stand, plain=False, table=False):
     # Separate activators. These contain no inventory and are safe to remove.
     name, local, bounds = ("MarketDesk", 0x826, (-35, -18, 0, 35, 18, 82)) if stand else (
         "CountingBox", 0x827, (-14, -11, 0, 14, 10, 17))
-    if plain:
+    if table:
+        local = 0x82A
+    elif plain:
         local += 2
     return record("ACTI", (SELF_INDEX << 24) | local, b"".join([
-        subrecord("EDID", zstring(("TE_Plain" if plain else "TE_") + name)),
+        subrecord("EDID", zstring(("TE_Table" if table else "TE_Plain" if plain else "TE_") + name)),
         subrecord("OBND", struct.pack("<6h", *bounds)),
         subrecord("FULL", zstring("Merchant's Stand" if stand else "Merchant's Till")),
         subrecord("MODL", zstring("TradeEmpire\\" + name + ".nif")),
@@ -232,7 +234,7 @@ def merchant_quest():
 
 
 def header(num_records):
-    next_id = 0x82A
+    next_id = 0x82B
     payload = subrecord("HEDR", struct.pack("<fII", 1.71, num_records, next_id))
     payload += subrecord("CNAM", zstring("Eoinknd16"))
     payload += subrecord("SNAM", zstring("Player shops and a living economy"))
@@ -244,13 +246,13 @@ def header(num_records):
 
 def build():
     # Top-level groups in the game's usual order: ACTI, CONT, QUST, CELL.
-    activators = group("ACTI", [stall_base(remote, cart) for cart in (False, True) for remote in (False, True)] + [hall(False), hall(True), fixture(True), fixture(False), fixture(True, True), fixture(False, True)])
+    activators = group("ACTI", [stall_base(remote, cart) for cart in (False, True) for remote in (False, True)] + [hall(False), hall(True), fixture(True), fixture(False), fixture(True, True), fixture(False, True), fixture(True, table=True)])
     containers = group("CONT", [chest_base()])
     quests = group("QUST", [quest(), merchant_quest()])
     cells = storage_cell_tree()
     # Records (ACTI, CONT, QUST, CELL, stock chests, browse chest) + groups (4 top-level + block, sub-block,
     # cell children, persistent children).
-    num_records = 13 + STOCK_SLOTS + 1 + 4 + 4
+    num_records = 14 + STOCK_SLOTS + 1 + 4 + 4
     return header(num_records + len(COMMANDS) + 2) + command_globals() + activators + containers + quests + cells
 
 

@@ -2,26 +2,28 @@
 
 An SKSE plugin that lets you run your own business in Skyrim, from a market stall up to a trading house. NPC customers buy your stock over game time, and you collect the gold.
 
-> **Status: 0.9.3 Merchant Menu beta, experimental.** Built for a private group and not yet tested in-game. Back up your saves.
+> **Status: 0.9.4 Market Tables beta, experimental.** Built for a private group and not yet tested in-game. Back up your saves.
 
 ## Quick start for the Market Sites beta
 
 Install the entire inner TradeEmpire.zip on each PC, including the updated ESP. Back up the .ess and matching .skse before testing. This version reads older saves and writes schema 11. Restore both backups to roll back. Use matching builds in co-op.
 
-## F10 in 0.9.3
+## F10 in 0.9.4
 
 The first shortcut opens the business you are tending. **Businesses** lists your counters, available permits and lease papers. **Merchant quest** guides progression. **Trade** contains market reports, guild contracts, investments and caravans. **Party shops** lists nearby friends’ shops.
 
 At your counter, use **Stock**, **Collect gold**, **Prices** or **Sales ledger** for daily work. **Premises** handles furniture, moving a stall, deeds, improvements and ending a business. Prices are grouped by range. The ledger shows four entries at a time, newest first.
 
-**Invisible stand from 0.9.2**. Return to the registered entrance. Choose **F10 > My stall > Premises > Furniture > Rebuild here**. This creates a fresh activator at the saved position without a new survey or permit. If it is still invisible, choose **Use barrel** when offered. Indoors, the equivalent is **Use strongbox**. These options use a model found in Skyrim's own container records. They do not give access to anyone's inventory. **Pack furniture** removes the obstruction while keeping the business open.
+**Invisible stand on an existing save**. Stand outside the registered entrance. Open **F10 > My stall > Premises > Furniture > Change style**. Try **Market table** or **Barrel**. Both use a model from the installed game. The indoor alternative is **Strongbox**. Only compatible options appear. A table must fit the placement area at a usable size. No new permit or location survey is needed to change style. The mod creates its own activator and leaves the original object and inventory alone.
+
+The Furniture screen checks whether the reference has loaded 3D and active geometry. This cannot tell whether the graphics driver drew the model. Opening that screen writes a Furniture line in the SKSE plugin log. **Rebuild here** replaces the piece in its current style. **Move** keeps that style at a new position. **Pack furniture** removes the obstruction while keeping the business open.
 
 ## Market furnishings
 
 Install the updated ESP, DLL, meshes and textures together. Your existing 0.9.1 pitch or lease qualifies without another permit. Furniture is optional and free.
 
-- **Shared pitch**. Stand outside the registered door. Under **F10 > My stall > Premises > Furniture**, choose one of up to six fixed positions. Left and right face out from the door. Move away from the intended spot if you are standing on it. A stand with a daybook and cashbox appears on the paving.
-- **Rented or owned space**. Go inside, stand directly in front of an empty, level counter and face it squarely. Choose **F10 > My storefront** or **My shop**, then **Premises > Furniture**. Choose a depth. Activate the cashbox to open the shop menu.
+- **Shared pitch**. Stand outside the registered door. Under **F10 > My stall > Premises > Furniture**, choose a style, then one of up to six fixed positions. Left and right face out from the door. Move away from the intended spot if you are standing on it. Merchant stand is the custom version with a daybook and cashbox.
+- **Rented or owned space**. Go inside, stand directly in front of an empty, level counter and face it squarely. Choose **F10 > My storefront** or **My shop**, then **Premises > Furniture**. Choose a style and depth. Activate the cashbox to open the shop menu.
 - **Rearrange**. Use **Premises > Furniture** again to move the piece or choose **Pack furniture**. The second option keeps your business, stock and money intact. Moving the business itself packs the piece too. Existing carts and timber halls keep their built-in controls.
 - **Placement limits**. The survey checks support and clearance at the moment of placement. It cannot verify NPC routes or every loose object. Pack the piece if it obstructs someone. F10 still works if no surface qualifies. The SKSE log records blocked approaches, range, overlap and support failures.
 - **Co-op**. Furniture is local to the owner. Visitors use **Party shops** at the registered venue. The game saves the owner’s activator separately from the hidden stock chest. The host’s furniture and doors remain untouched.
