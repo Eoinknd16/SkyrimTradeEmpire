@@ -61,14 +61,46 @@ namespace ECO::Rivals
 		}
 		constexpr int Collect() { int result=balance; balance=0; return result; }
 	};
+	// Independent firms recover gradually. A week of receivership is a
+	// local business event only and never modifies a vanilla merchant.
+	struct Competition {
+		int pressure{};
+		Hour until{};
+		constexpr bool Distressed(Hour hour) const { return hour<until; }
+		constexpr bool Valid() const { return pressure>=0 && pressure<3000 && (!until || !pressure); }
+		constexpr void Midnight(Hour now)
+		{
+			if (until && now>=until) until=0;
+			pressure=std::max(0,pressure-100);
+		}
+		constexpr bool Compete(Hour now,int gold)
+		{
+			if (Distressed(now) || gold<=0) return false;
+			until=0;
+			pressure+=std::min(gold,3000);
+			if (pressure<3000) return false;
+			pressure=0;
+			until=now+week;
+			return true;
+		}
+	};
 	struct Book {
 		std::array<Branch, firms.size()> branches{};
+		std::array<Competition,firms.size()> competition{};
+		constexpr int DistressedCount(Hold city,Hour hour) const
+		{
+			int count=0;
+			for (unsigned i=0;i<none;++i)
+				if (City(i)==city && branches[i].share==Share::Independent && competition[i].Distressed(hour)) ++count;
+			return count;
+		}
 		unsigned target{none};
 		Hour deadline{};
 		int points{};
 		constexpr bool Valid() const
 		{
 			for (const auto& b:branches) if (!b.Valid()) return false;
+			for (const auto& c:competition) if (!c.Valid()) return false;
 			if (target==none) return !points && !deadline;
 			return target<none && deadline && points>=0 && points<=cap && branches[target].share==Share::Independent;
 		}
@@ -99,7 +131,7 @@ namespace ECO::Rivals
 			if (b.share>=offer) return 0;
 			if (b.share==Share::Partner) return firms[i].price*7/10;
 			if (target!=i || points<goal || now>=deadline) return 0;
-			const int discount=(points-goal)*20/(cap-goal);
+			const int discount=(points-goal)*20/(cap-goal)+(competition[i].Distressed(now)?10:0);
 			return firms[i].price*(offer==Share::Partner?30:100)*(100-discount)/10000;
 		}
 		constexpr bool Sign(unsigned i, Share offer, Hour now, int price)
@@ -107,6 +139,7 @@ namespace ECO::Rivals
 			if (price<=0 || price!=Quote(i,offer,now)) return false;
 			auto& b=branches[i];
 			b.share=offer;
+			competition[i]={};
 			if (!b.due) b.due=now+week;
 			if (target==i) Clear();
 			return true;

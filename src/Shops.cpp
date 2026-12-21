@@ -16,7 +16,6 @@ namespace ECO::Shops
 		constexpr RE::FormID kGoldID = 0xF;
 		constexpr RE::FormID kStallBaseLocal = 0x801;
 		constexpr RE::FormID kRemoteStallBaseLocal = 0x804;
-		constexpr RE::FormID kFirstChestLocal = 0x810;
 
 		// The shop whose stock chest is open in the container menu right now, or 0.
 		std::uint32_t g_openStockShop{ 0 };
@@ -115,7 +114,7 @@ namespace ECO::Shops
 			if (!handler || a_slot >= kStockSlots) {
 				return nullptr;
 			}
-			return handler->LookupForm<RE::TESObjectREFR>(kFirstChestLocal + a_slot, kPluginFile);
+			return handler->LookupForm<RE::TESObjectREFR>(Enterprise::Chest(a_slot), kPluginFile);
 		}
 
 		std::optional<std::uint8_t> FreeSlot()
@@ -263,6 +262,12 @@ namespace ECO::Shops
 						}
 					} else if (!g_speakerName.empty()) {
 						SKSE::GetTaskInterface()->AddTask([speakerID = g_speakerID, name = std::exchange(g_speakerName, std::string{})]() {
+							const auto opening=State::Get().opening;
+							if (opening<Rivals::none && InsideBranch(opening) &&
+								name==Sites::markets[opening/2][opening%2].keeper) {
+								Menus::OpenBranch(opening);
+								return;
+							}
 							if (ReviewLease(name)) return;
 							const auto& book = State::Get().rivals;
 							const auto i = book.target;
@@ -676,6 +681,34 @@ namespace ECO::Shops
 		}
 	}
 
+	static void NetworkGuide(RE::TESDataHandler* data)
+	{
+		auto& s=State::Get();
+		const auto reach=s.Network();
+		const bool pending=s.opening<Rivals::none;
+		if (!pending && !reach.count && std::ranges::none_of(s.rivals.branches,[](const auto& b){
+			return b.share==Rivals::Share::Owner;
+		})) return;
+		auto* quest=data->LookupForm<RE::TESQuest>(0x82C,kPluginFile);
+		if (!quest || quest->IsCompleted()) return;
+		if (!quest->IsRunning()) { quest->Start(); return; }
+		const int step=reach.Step();
+		RE::TESObjectREFR* target=nullptr;
+		if (pending && (step==10 || step==40 || step==60)) {
+			if (!InsideBranch(s.opening)) target=RE::TESForm::LookupByID<RE::TESObjectREFR>(s.openingDoor);
+		} else if (step==20 || step==30 || step==50) {
+			for (const auto& shop:s.shops) {
+				if (!shop.branch) continue;
+				if (IsTending(shop)) { target=Counter(shop); break; }
+				if (!target) target=Address(shop);
+			}
+		}
+		if (auto* events=SKSE::GetModCallbackEventSource()) {
+			SKSE::ModCallbackEvent event{"TradeEmpireNetwork","",static_cast<float>(step),target};
+			events->SendEvent(&event);
+		}
+	}
+
 	void GuideTick()
 	{
 		// Send periodically so a newly started quest or reloaded VM can recover a missed event.
@@ -687,6 +720,7 @@ namespace ECO::Shops
 		auto* data = RE::TESDataHandler::GetSingleton();
 		if (!data) return;
 		RivalGuide(data);
+		NetworkGuide(data);
 		if (s.guideCity >= 5) return;
 		auto* quest = data->LookupForm<RE::TESQuest>(0x825, kPluginFile);
 		if (!quest) return;
@@ -1068,6 +1102,166 @@ namespace ECO::Shops
 		return false;
 	}
 
+	bool SurveyBranch(unsigned index)
+	{
+		auto& s=State::Get();
+		if (index>=Rivals::none || s.rivals.branches[index].share!=Rivals::Share::Owner) return false;
+		auto* player=RE::PlayerCharacter::GetSingleton();
+		const auto city=Rivals::City(index);
+		if (!player || player->IsDead() || player->IsInCombat() || MarketCityAt(player)!=city ||
+			!player->GetParentCell() || player->GetParentCell()->IsInteriorCell()) return false;
+		const auto door=MarketDoors(player,city)[index%2];
+		if (!door.id || !door.cell) return false;
+		if (auto* existing=s.BranchAt(index)) {
+			if (Taken(door.cell,existing->uid) || StockEditing(existing->id)) return false;
+			if (existing->venueCell!=door.cell && Counter(*existing)) {
+				Notify("Pack the old till before changing the linked room.");
+				return false;
+			}
+			existing->venueDoor=door.id;
+			existing->venueCell=door.cell;
+			Coop::MarkDirty(existing->uid);
+			return true;
+		}
+		s.opening=index;
+		s.openingDoor=door.id;
+		s.openingCell=door.cell;
+		return true;
+	}
+
+	bool InsideBranch(unsigned index)
+	{
+		auto& s=State::Get();
+		auto* player=RE::PlayerCharacter::GetSingleton();
+		auto* cell=player ? player->GetParentCell() : nullptr;
+		return index<Rivals::none && s.opening==index && s.openingDoor && cell && cell->IsInteriorCell() &&
+			cell->GetFormID()==s.openingCell && !player->IsDead() && !player->IsInCombat();
+	}
+
+	std::uint32_t Commission(unsigned index)
+	{
+		auto& s=State::Get();
+		if (!InsideBranch(index) || s.rivals.branches[index].share!=Rivals::Share::Owner || s.BranchAt(index)) return 0;
+		const auto city=Rivals::City(index);
+		if (!s.HasLicense(city)) return 0;
+		Shop* shop=nullptr;
+		for (auto& current:s.shops) {
+			if (current.tier==Tier::Stall) continue;
+			if (current.HouseIndex()!=index && current.venueCell!=s.openingCell) continue;
+			if (current.HouseIndex()!=index || current.venueCell!=s.openingCell || StockEditing(current.id) ||
+				!StockChest(current) || shop) return 0;
+			// A permanent personal shop remains the caravan headquarters.
+			if (current.tier!=Tier::Storefront) {
+				Notify("Your deed already covers this room. Move that shop before opening a separate branch.");
+				return 0;
+			}
+			shop=&current;
+		}
+		if (!shop) {
+			const auto slot=FreeSlot();
+			auto* chest=slot ? ChestInSlot(*slot) : nullptr;
+			if (!chest) { Notify("Stock room unavailable. Check the updated TradeEmpire.esp."); return 0; }
+			// Never list leftovers from a mismatched save.
+			for (auto& [object,data]:chest->GetInventory()) {
+				if (object && data.first>0) MoveEntry(chest,RE::PlayerCharacter::GetSingleton(),object,data.first,data.second.get());
+			}
+			shop=&s.shops.emplace_back();
+			shop->id=s.nextShopId++;
+			shop->uid=NewUid();
+			shop->stockSlot=*slot;
+			shop->openedDay=Simulation::CurrentHour()/24;
+			shop->hold=city;
+			shop->venue=static_cast<std::uint8_t>(index%2+1);
+		}
+		shop->branch=true;
+		shop->tier=Tier::ShopBuilding;
+		shop->venueDoor=s.openingDoor;
+		shop->venueCell=s.openingCell;
+		if (s.draft && s.draft->cell==s.openingCell) s.draft.reset();
+		s.ClearOpening();
+		Coop::MarkDirty(shop->uid);
+		s.AddLedger(Simulation::CurrentHour(),shop->id,0,"Opened branch under existing buyout");
+		return shop->id;
+	}
+
+	// Move only plain goods directly between the two persistent stock rooms.
+	// No escrow copies, item reconstruction or synthetic sales.
+	void Supply(Shop& destination,std::uint32_t hour)
+	{
+		using Enterprise::Report;
+		auto& r=destination.order;
+		if (!destination.branch || !r.source || hour<r.due || StockEditing(destination.id)) return;
+		auto& state=State::Get();
+		auto* source=state.FindShopByUid(r.source);
+		if (!source || source==&destination || source->branch || source->stockSlot==destination.stockSlot) {
+			r.Finish(hour,Report::Missing);
+			return;
+		}
+		if (StockEditing(source->id)) return;
+		const int fee=Enterprise::Fee(source->hold,destination.hold);
+		if (source->debt || source->till<fee) { r.Finish(hour,Report::Funds); return; }
+		auto* from=StockChest(*source);
+		auto* to=StockChest(destination);
+		if (!from || !to || from==to) { r.Finish(hour,Report::Missing); return; }
+		auto shelves=to->GetInventory();
+		int stocked=0;
+		unsigned distinct=0;
+		for (const auto& [item,data]:shelves) {
+			if (!item || data.first<=0) continue;
+			++distinct;
+			if (Categorize(item)==r.goods) stocked+=std::min(data.first,20);
+		}
+		if (stocked>=20) { r.Finish(hour,Report::Full); return; }
+		RE::TESBoundObject* chosen=nullptr;
+		int units=0, before=0;
+		bool full=false;
+		for (auto& [item,data]:from->GetInventory()) {
+			auto& entry=data.second;
+			if (!item || !entry || data.first<=5 || Categorize(item)!=r.goods ||
+				entry->IsEnchanted() || RejectReason(*source,*entry) || RejectReason(destination,*entry)) continue;
+			bool special=false;
+			if (entry->extraLists) for (auto* list:*entry->extraLists) if (list) { special=true; break; }
+			if (special) continue;
+			const auto found=shelves.find(item);
+			const int existing=found!=shelves.end()?std::max(0,found->second.first):0;
+			if (!existing && distinct>=destination.property.Capacity()) { full=true; continue; }
+			const auto n=Enterprise::Load(data.first,stocked,true);
+			if (n>units || (n==units && chosen && item->GetFormID()<chosen->GetFormID())) {
+				units=n; chosen=item; before=existing;
+			}
+		}
+		if (!chosen) { r.Finish(hour,full?Report::Full:Report::Empty); return; }
+		from->RemoveItem(chosen,units,RE::ITEM_REMOVE_REASON::kStoreInContainer,nullptr,to);
+		const auto after=to->GetInventory();
+		const auto found=after.find(chosen);
+		const int delivered=found==after.end()?0:std::clamp(found->second.first-before,0,units);
+		Coop::MarkDirty(source->uid);
+		Coop::MarkDirty(destination.uid);
+		if (!delivered) { r.Finish(hour,Report::Empty); return; }
+		source->till-=fee;
+		r.Finish(hour,Report::Delivered,delivered);
+		const auto text=std::format("{} x{} from {} to {}",FormName(chosen),delivered,ShopTitle(*source),ShopTitle(destination));
+		state.AddLedger(hour,source->id,-fee,text);
+		state.AddLedger(hour,destination.id,0,text);
+	}
+
+	void Remit()
+	{
+		auto& s=State::Get();
+		if (!RE::PlayerCharacter::GetSingleton()) return;
+		int total=0;
+		for (auto& shop:s.shops) {
+			if (!shop.branch || !shop.property.Has(Merchant::Clerk) || StockEditing(shop.id) || shop.debt || shop.till<=150) continue;
+			const int amount=std::min(shop.till-150,1000000-total);
+			if (amount<=0) break;
+			shop.till-=amount;
+			total+=amount;
+			s.AddLedger(Simulation::CurrentHour(),shop.id,-amount,"Clerk sent takings to owner");
+		}
+		if (total) GivePlayerGold(total);
+		Notify(std::format("Clerks sent {} gold. Each keeps 150 for wages.",GoldText(total)));
+	}
+
 	std::vector<Site> AvailableSites(Hold hold, Tier tier, std::uint64_t moving)
 	{
 		std::vector<Site> result;
@@ -1259,7 +1453,7 @@ namespace ECO::Shops
 		auto& state = State::Get();
 		auto* shop = state.FindShopByUid(uid);
 		auto* player = RE::PlayerCharacter::GetSingleton();
-		if (!shop || !player || StockEditing(shop->id) || !ConfirmSite(shop->hold,shop->tier,site,uid)) return;
+		if (!shop || shop->branch || !player || StockEditing(shop->id) || !ConfirmSite(shop->hold,shop->tier,site,uid)) return;
 		auto* base = CounterBase(shop->tier, false);
 		auto* old = Counter(*shop);
 		if ((!base && !site.cell) || !StockChest(*shop)) { Notify("Check the Trade Empire plugin and assets."); return; }

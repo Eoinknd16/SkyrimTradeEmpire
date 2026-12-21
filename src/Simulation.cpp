@@ -106,7 +106,7 @@ namespace ECO::Simulation
 			}
 
 			const float mine = Attractiveness(a_shop, a_tending);
-			float       rivals = kTownMerchants;
+			float       rivals = kTownMerchants - 0.5f * state.rivals.DistressedCount(a_shop.hold,a_hour);
 			for (const auto& other : state.shops) {
 				if (other.id != a_shop.id && other.hold == a_shop.hold) {
 					rivals += Attractiveness(other, false);
@@ -115,6 +115,7 @@ namespace ECO::Simulation
 			const float share = mine / (mine + rivals);
 			const float income = static_cast<float>(Settings::Get().incomePercent) / 100.0f;
 
+			const int networkBonus=a_shop.branch ? state.Network().Bonus() : 0;
 			for (std::size_t c = 0; c < kCategoryCount; ++c) {
 				auto& items = stock[c];
 				if (items.empty()) {
@@ -122,7 +123,7 @@ namespace ECO::Simulation
 				}
 				const auto category = static_cast<Category>(c);
 				const auto featured = Contracts::Event(a_shop.hold, a_hour).Wants(category);
-				const auto demand = state.TownFor(a_shop.hold).Demand(featured) + state.rivals.DemandBonus(a_shop.hold);
+				const auto demand = state.TownFor(a_shop.hold).Demand(featured) + state.rivals.DemandBonus(a_shop.hold) + networkBonus;
 				const double mean = CustomerPool(a_shop.hold, category) / kOpenHours * share * income * demand / 100.0;
 				const std::uint64_t key = (static_cast<std::uint64_t>(a_shop.id) << 8) | c;
 				const int buyers = Poisson(mean, state.seed, a_hour, key);
@@ -262,6 +263,7 @@ namespace ECO::Simulation
 			// Global per-save market tick, not once per shop (including days with no shops).
 			if (hourOfDay == 0) {
 				for (auto& town : state.towns) town.Midnight();
+				for (auto& firm : state.rivals.competition) firm.Midnight(a_hour);
 			}
 			if (state.rivals.Expire(a_hour)) {
 				state.rivalDoor=state.rivalCell=0;
@@ -291,6 +293,8 @@ namespace ECO::Simulation
 			if (hourOfDay == 0 && state.market.Decay()) {
 				Coop::MarkMarketDirty();
 			}
+			// Deliver before any counter sells, regardless of vector order.
+			for (auto& shop:state.shops) if (shop.branch && shop.order.source) Shops::Supply(shop,a_hour);
 			for (auto& shop : state.shops) {
 				if (shop.job.Expire(a_hour)) {
 					state.AddLedger(a_hour, shop.id, 0, "Contract expired");
@@ -348,6 +352,15 @@ namespace ECO::Simulation
 	void RecordMarketSale(Shop& a_shop, Category a_category, std::int32_t a_count, std::int32_t gold, std::uint32_t hour)
 	{
 		auto& state = State::Get();
+		for (unsigned i=0; a_count>0 && i<Rivals::none; ++i) {
+			if (Rivals::City(i)!=a_shop.hold || Rivals::firms[i].goods!=a_category ||
+				state.rivals.branches[i].share!=Rivals::Share::Independent) continue;
+			if (state.rivals.competition[i].Compete(hour,gold)) {
+				const auto text=std::format("{} in receivership for seven days. Initial offers 10% cheaper.",Sites::markets[i/2][i%2].name);
+				state.AddLedger(hour,0,0,text);
+				Notify(text);
+			}
+		}
 		if (a_count>0 && state.rivals.Sale(hour,a_shop.hold,a_category,gold)) {
 			const auto i=state.rivals.target;
 			const auto& place=Sites::markets[i/2][i%2];

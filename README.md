@@ -2,13 +2,31 @@
 
 An SKSE plugin that lets you run your own business in Skyrim, from a market stall up to a trading house. NPC customers buy your stock over game time, and you collect the gold.
 
-> **Status: 0.10.0 Rival Houses beta, experimental.** Built for a private group and not yet tested in-game. Back up your saves.
+> **Status: 0.11.0 By Road and River beta, experimental.** Built for a private group and not yet tested in-game. Back up your saves.
 
 ## Quick start for the Market Sites beta
 
-Install the entire inner TradeEmpire.zip on each PC, including the updated ESP. Back up the .ess and matching .skse before testing. This version reads older saves and writes schema 12. Restore both backups to roll back. Use matching builds in co-op.
+Install the entire inner TradeEmpire.zip on each PC, including the updated ESP. Back up the .ess and matching .skse before testing. This version reads older saves and writes schema 13. Restore both backups to roll back. Use matching builds in co-op.
 
-## Rival Houses in 0.10.0
+## By Road and River in 0.11.0
+
+A buyout now lets you open a working counter inside that business. Each branch has its own persistent stock room, sales ledger, price and party discount, till, debts, guild contracts, improvements and optional furniture. Up to ten branches can operate alongside a stall, a rented storefront and your main deed. A branch is permanent and stays at its registered location. Your main deed remains the caravan headquarters.
+
+**First branch.** For an existing buyout, stand outside its entrance. Open **F10 > Trade > Rival houses > My holdings**, select the house and choose **Open branch**. Enter and end a conversation with the keeper, or choose **Sign papers** in F10. A new outright purchase inside can go straight to signing. One unsigned branch can be tracked at a time. **File later** clears the pending marker and keeps your ownership.
+
+**Existing rooms.** A lease in that exact room converts in place when you sign. Its inventory, till, debts, sales history, contract and furniture remain. Rent stops and the lease slot becomes available. A room with your main deed already has a counter. Relocate the main deed before registering a separate branch there. A pitch outside can coexist with the indoor shop. A changed load order may require **Find door** from outside the same building.
+
+**Run the business.** Inside the shop, use the F10 shortcut for stock, prices and collection. Open **Premises** for staff, improvements, furniture and supplies. Party members can use **Party shops** inside the same room. The original keeper, vanilla goods, property permissions, locks and quests remain in place. Sales through your branch and weekly house profits have separate accounts.
+
+**Empire.** Open **F10 > Businesses > Empire** to review progress, order supplies and collect clerk remittances. **By Road and River** tracks your first registration, 1,000 in combined branch sales, a branch improvement, expansion to a second city, 10,000 in sales and branches across all five cities. Branches gain 10 demand points at two cities or 20 at five. The journal suggests a counter while selling and points to the entrance for a pending expansion. Choose which city to expand into yourself.
+
+**Supply orders.** Choose a receiving branch, then a source stall, lease or main shop and one category. Every 24 game hours the sender tries to transfer up to ten items of one type from its actual inventory. Keep at least five of the item at the sender and no more than twenty in the receiving category. A local delivery costs 5 gold and an intercity delivery 20 from the sender’s till. Leave money in that till. Enchanted, specially marked or restricted stacks stay put. Editing stock postpones delivery. Missing stock, full shelves or insufficient funds incur no fee. Check the last result in **Supply orders**. Closing a source requires choosing another one. Transfers earn no XP, sales or challenge credit.
+
+**Clerks.** Hire one at a branch through **Premises > Improvements**. **Remit gold** draws surplus takings from debt-free staffed branches, leaving 150 in each till for wages. Taxes and theft still apply. Collect weekly ownership profits separately through **Rival houses > Collect all**.
+
+**Receivership.** Every gold sold locally in an independent rival's specialty adds one pressure point, even outside a challenge. Pressure falls by 100 each midnight. At 3,000 the rival spends seven days in receivership, reducing local competition and taking another ten percentage points off the initial acquisition price. Reach 6,000 influence during that window for a combined 30% discount. The 3,000 influence negotiation requirement still applies. The effect is simulated in this save. The vanilla shop stays accessible.
+
+## Rival Houses
 
 **F10 > Trade > Rival houses > Find rivals** lists ten businesses across Whiterun, Windhelm, Riften, Solitude and Markarth. Your first challenge requires 250 merchant XP, a counter anywhere and a license in the target city. Challenges are free. Only one can run at a time.
 
@@ -20,7 +38,7 @@ Install the entire inner TradeEmpire.zip on each PC, including the updated ESP. 
 
 Owners can change policy once per payout cycle. **Steady** pays normal profits. **Local network** pays half and adds 20 points to demand at your own counters in that city, up from 5 for other policies. **Speculation** risks a 25% chance of zero payout for 1.7 times profits adjusted for regional rates. Upgrading a partnership keeps its payout date and balance.
 
-Ownership covers the business income and management within Trade Empire. The existing keeper still runs the vanilla shop. Building access, vanilla stock, NPCs, quest records and your separate counter leases are unchanged. Challenges and ownership are local to each save. Two co-op players can acquire the same business independently. Install the same build on both machines.
+Ownership covers the business income and management within Trade Empire. The existing keeper still runs the vanilla shop. Building access, vanilla stock, NPCs, quest records and your separate counter leases are unchanged unless you convert a lease. Challenges and ownership are local to each save. Two co-op players can acquire the same business independently. Install the same build on both machines.
 
 ## F10 and furniture
 
@@ -46,7 +64,7 @@ For a test save, verify activation, save and reload, re-site, pack and set out a
 
 ## Merchants’ Guild
 
-Open **F10 > Trade > Guild contracts** to see your combined tills and debts. Choose any counter, including a starter stall, to take a sales contract. An asterisk marks an active job. Each counter can work independently. Choose one of three goals for the next 72 business hours.
+Open **F10 > Trade > Guild contracts** for the counter directory. Choose any counter, including a starter stall, to take a sales contract. The directory identifies active jobs. Each counter can work independently. Choose one of three goals for the next 72 business hours.
 
 | Goal | Starter stall | Storefront | Owned shop |
 | --- | --- | --- | --- |
@@ -72,7 +90,7 @@ For the Whiterun beta test, with a license and lease eligibility, stand outside 
 
 Manage stock and collect proceeds through **My storefront** inside the chosen premises. Friends use **Party shops** there. On purchase the deed gives permanent trading rights to your own shop within the building. Vanilla stock, ownership, locks, hours and NPC schedules remain intact. Respect the host’s opening hours. The leased space shares the host’s room. Existing timber halls on older saves remain usable.
 
-**Upgrading an existing business**. Go to the original city's market. Choose **F10 > Businesses**, select the business and choose **Choose site** (under **Premises** when tending a stall). This works even if the old counter is buried. The move is free and keeps the shop ID, inventory, till, lease dates, active contract and upgrades. Stand outside before moving a building. Both players need the full new package with the mesh and textures.
+**Upgrading an existing business**. Go to the original city's market. Choose **F10 > Businesses > Counters**, select the business and choose **Choose site** (under **Premises** when tending a stall). This works even if the old counter is buried. The move is free and keeps the shop ID, inventory, till, lease dates, active contract and upgrades. Stand outside before moving a building. Both players need the full new package with the mesh and textures.
 
 | Market | Landmarks |
 | --- | --- |

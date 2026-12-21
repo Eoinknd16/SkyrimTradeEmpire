@@ -8,7 +8,7 @@ namespace ECO::Serialization
 	{
 		constexpr std::uint32_t kUniqueID = 'ECON';
 		constexpr std::uint32_t kRecordState = 'ESTA';
-		constexpr std::uint32_t kStateVersion = 12;  // 2: shop uid + party discount, party shops, purchases; 3: trade licenses; 4: regional supply; 5: authenticated shops and receipts
+		constexpr std::uint32_t kStateVersion = 13;  // 2: shop uid + party discount, party shops, purchases; 3: trade licenses; 4: regional supply; 5: authenticated shops and receipts
 
 		template <class T>
 		bool Write(SKSE::SerializationInterface* a_intfc, const T& a_value)
@@ -211,6 +211,22 @@ namespace ECO::Serialization
 				Write(a_intfc,b.last);
 				Write(a_intfc,b.weeks);
 				Write(a_intfc,b.lockedUntil);
+			}
+			Write(a_intfc,state.opening);
+			Write(a_intfc,state.openingDoor);
+			Write(a_intfc,state.openingCell);
+			for (const auto& shop:state.shops) {
+				Write(a_intfc,static_cast<std::uint8_t>(shop.branch));
+				const auto& order=shop.order;
+				Write(a_intfc,order.source);
+				Write(a_intfc,order.goods);
+				Write(a_intfc,order.due);
+				Write(a_intfc,order.status);
+				Write(a_intfc,order.last);
+			}
+			for (const auto& c:state.rivals.competition) {
+				Write(a_intfc,c.pressure);
+				Write(a_intfc,c.until);
 			}
 			SKSE::log::info("Saved {} shop(s), {} party shop(s), {} pending purchase(s)", state.shops.size(), state.remoteShops.size(), state.pending.size());
 		}
@@ -461,6 +477,35 @@ namespace ECO::Serialization
 						a_intfc->ResolveFormID(cell,state.rivalCell);
 					}
 				} else SKSE::log::warn("Invalid rivalry data. Keeping the original shops.");
+			}
+			if (a_version>=13) {
+				unsigned index{};
+				RE::FormID door{},cell{};
+				if (!Read(a_intfc,index) || !Read(a_intfc,door) || !Read(a_intfc,cell)) return false;
+				if (index<Rivals::none && state.rivals.branches[index].share==Rivals::Share::Owner &&
+					door && cell && a_intfc->ResolveFormID(door,state.openingDoor) &&
+					a_intfc->ResolveFormID(cell,state.openingCell)) state.opening=index;
+				std::array<bool,Enterprise::slots> used{};
+				std::array<bool,Rivals::none> offices{};
+				for (auto& shop:state.shops) {
+					std::uint8_t branch{};
+					auto& order=shop.order;
+					if (!Read(a_intfc,branch) || branch>1 || !Read(a_intfc,order.source) ||
+						!Read(a_intfc,order.goods) || !Read(a_intfc,order.due) ||
+						!Read(a_intfc,order.status) || !Read(a_intfc,order.last)) return false;
+					if (shop.stockSlot>=used.size() || used[shop.stockSlot]) return false;
+					used[shop.stockSlot]=true;
+					if (branch) {
+						const auto house=shop.HouseIndex();
+						if (house>=Rivals::none || offices[house] || shop.tier!=Tier::ShopBuilding) return false;
+						offices[house]=true;
+						shop.branch=true;
+					}
+					if (!branch || !order.Valid() || order.source==shop.uid) order={};
+				}
+				for (auto& c:state.rivals.competition) {
+					if (!Read(a_intfc,c.pressure) || !Read(a_intfc,c.until) || !c.Valid()) c={};
+				}
 			}
 			return true;
 		}

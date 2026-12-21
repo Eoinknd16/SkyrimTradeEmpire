@@ -21,7 +21,9 @@ def records(data):
 
 def test_charter():
     entries = list(records(make_esp.build()))
-    assert struct.unpack_from("<II", entries[0][2], 10) == (len(entries)-1, 0x82C)
+    assert struct.unpack_from("<II", entries[0][2], 10) == (len(entries)-1, 0x83A)
+    refs = [fid & 0xFFFFFF for sig, fid, data in entries if sig == b"REFR"]
+    assert sorted(refs) == [*range(0x810,0x818),0x820,*range(0x830,0x83A)]
     counters = {fid: data for sig, fid, data in entries if sig == b"ACTI"}
     assert len(counters) == 11
     assert b"TE_TableMarketDesk" in counters[0x100082A]
@@ -49,7 +51,10 @@ def test_charter():
         assert model + bytes(1) in record
         assert struct.pack("<6h", -width, -128, 0, width, 128, 256) in record
     quests = {fid: data for sig, fid, data in entries if sig == b"QUST"}
-    assert sorted(quests) == [0x1000800, 0x1000825, 0x100082B]
+    assert sorted(quests) == [0x1000800, 0x1000825, 0x100082B, 0x100082C]
+    network = quests[0x100082C]
+    assert b"Network" + bytes([5,1,1]) in network and b"By Road and River" in network
+    assert network.count(b"QOBJ") == network.count(b"QSTA") == 6
     rival = quests[0x100082B]
     assert b"TradeEmpire_Guide" in rival and b"Rival" + bytes([5,1,1]) in rival
     assert rival.count(b"QOBJ") == rival.count(b"QSTA") == 2

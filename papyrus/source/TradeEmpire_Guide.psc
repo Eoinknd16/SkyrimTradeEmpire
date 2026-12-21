@@ -1,11 +1,14 @@
 Scriptname TradeEmpire_Guide extends Quest
 
 Bool Property Rival Auto
+Bool Property Network Auto
 Int current = 0
 ObjectReference destination
 
 Event OnInit()
-    If Rival
+    If Network
+        RegisterForModEvent("TradeEmpireNetwork", "OnGuide")
+    ElseIf Rival
         RegisterForModEvent("TradeEmpireRivals", "OnGuide")
     Else
         RegisterForModEvent("TradeEmpireGuide", "OnGuide")
@@ -38,7 +41,11 @@ Function OnGuide(String eventName, String strArg, Float numArg, Form sender)
     EndIf
     If objective == 100
         current = 100
-        UnregisterForModEvent("TradeEmpireGuide")
+        If Network
+            UnregisterForModEvent("TradeEmpireNetwork")
+        Else
+            UnregisterForModEvent("TradeEmpireGuide")
+        EndIf
         CompleteQuest()
         Stop()
         Return

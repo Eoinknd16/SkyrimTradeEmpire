@@ -100,6 +100,7 @@ namespace ECO
 	{
 		if (a_shop.venue && a_shop.venue <= 2 && static_cast<unsigned>(a_shop.hold) < Sites::markets.size()) {
 			const auto& place = Sites::markets[static_cast<unsigned>(a_shop.hold)][a_shop.venue-1];
+			if (a_shop.branch) return std::format("{} branch at {}", CityName(a_shop.hold),place.name);
 			if (a_shop.tier == Tier::Stall) return std::format("{} pitch outside {}", CityName(a_shop.hold), place.name);
 			return std::format("{} {} at {}", Trader::names[static_cast<unsigned>(a_shop.type)],
 				a_shop.tier == Tier::Storefront ? "lease" : "shop", place.name);

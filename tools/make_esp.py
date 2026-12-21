@@ -32,7 +32,7 @@ REMOTE_STALL_BASE_ID = (SELF_INDEX << 24) | 0x804
 CHEST_BASE_ID = (SELF_INDEX << 24) | 0x802
 STORAGE_CELL_ID = (SELF_INDEX << 24) | 0x803
 FIRST_CHEST_REF = 0x810                  # the DLL looks these up as "TradeEmpire.esp|810" and up
-STOCK_SLOTS = 8                          # must match Shops.cpp kStockSlots
+STOCK_SLOTS = 18                          # must match Shops.cpp kStockSlots
 MIRROR_CHEST_REF = 0x820                 # Coop.cpp kMirrorChestLocal
 PLAYER_REF = 0x00000014                  # Skyrim.esm "Player" reference (master index 0)
 FORM_VERSION = 44                        # Skyrim SE records
@@ -175,8 +175,9 @@ def storage_cell_tree():
         subrecord("FULL", zstring("Shop Storage")),
         subrecord("DATA", struct.pack("<H", 0x0001)),    # interior
     ]))
-    refs = [chest_ref(i) for i in range(STOCK_SLOTS)]
-    refs.append(chest_ref(STOCK_SLOTS, MIRROR_CHEST_REF, PLUGIN_NAME + "_BrowseChest"))
+    refs = [chest_ref(i) for i in range(8)]
+    refs.extend(chest_ref(i+1, 0x830+i-8, f"TE_BranchChest{i-7:02d}") for i in range(8, STOCK_SLOTS))
+    refs.append(chest_ref(8, MIRROR_CHEST_REF, PLUGIN_NAME + "_BrowseChest"))
     obj = STORAGE_CELL_ID & 0xFFFFFF
     persistent = typed_group(struct.pack("<I", STORAGE_CELL_ID), 8, refs)
     children = typed_group(struct.pack("<I", STORAGE_CELL_ID), 6, [persistent])
@@ -216,20 +217,32 @@ RIVAL_GUIDE = [
 ]
 
 
-def merchant_quest(rival=False):
+NETWORK_GUIDE = [
+    (10, "Register a fully owned house under F10 > Businesses > Empire and sign inside", True),
+    (20, "Sell 1,000 gold of goods through your branches", True),
+    (30, "Install an improvement at a branch", True),
+    (40, "Open a branch in a second city", True),
+    (50, "Reach 10,000 gold in combined branch sales", True),
+    (60, "Establish a branch in all five major cities", True),
+]
+
+
+def merchant_quest(rival=False, network=False):
     script = script_entry("TradeEmpire_Guide")
-    if rival:
+    if network:
+        script = script[:-2] + struct.pack("<H", 1) + lenstring("Network") + struct.pack("<BBB", 5, 1, 1)
+    elif rival:
         # One local boolean property on a separate, repeatable quest instance.
         script = script[:-2] + struct.pack("<H", 1) + lenstring("Rival") + struct.pack("<BBB", 5, 1, 1)
     vmad = struct.pack("<hhh", 5, 2, 1) + script
     vmad += struct.pack("<bH", 2, 0) + lenstring("") + struct.pack("<H", 0)
-    payload = subrecord("EDID", zstring("TE_RivalHouses" if rival else "TE_MerchantCharter"))
+    payload = subrecord("EDID", zstring("TE_FiveCities" if network else "TE_RivalHouses" if rival else "TE_MerchantCharter"))
     payload += subrecord("VMAD", vmad)
-    payload += subrecord("FULL", zstring("A Rival's Price" if rival else "A Merchant's Charter"))
+    payload += subrecord("FULL", zstring("By Road and River" if network else "A Rival's Price" if rival else "A Merchant's Charter"))
     # Side quest started explicitly from the DLL, including on upgraded saves.
     payload += subrecord("DNAM", struct.pack("<HBB4sI", 0x100, 30, 0, bytes(4), 8))
     payload += subrecord("NEXT", b"")
-    for step, text, marker in (RIVAL_GUIDE if rival else GUIDE):
+    for step, text, marker in (NETWORK_GUIDE if network else RIVAL_GUIDE if rival else GUIDE):
         payload += subrecord("QOBJ", struct.pack("<H", step))
         payload += subrecord("FNAM", bytes(4))
         payload += subrecord("NNAM", zstring(text))
@@ -240,11 +253,11 @@ def merchant_quest(rival=False):
     payload += subrecord("ALID", zstring("GuideTarget"))
     payload += subrecord("FNAM", struct.pack("<I", 0x202))  # optional, allow reserved
     payload += subrecord("ALED", b"")
-    return record("QUST", (SELF_INDEX << 24) | (0x82B if rival else 0x825), payload)
+    return record("QUST", (SELF_INDEX << 24) | (0x82C if network else 0x82B if rival else 0x825), payload)
 
 
 def header(num_records):
-    next_id = 0x82C
+    next_id = 0x83A
     payload = subrecord("HEDR", struct.pack("<fII", 1.71, num_records, next_id))
     payload += subrecord("CNAM", zstring("Eoinknd16"))
     payload += subrecord("SNAM", zstring("Player shops and a living economy"))
@@ -258,11 +271,11 @@ def build():
     # Top-level groups in the game's usual order: ACTI, CONT, QUST, CELL.
     activators = group("ACTI", [stall_base(remote, cart) for cart in (False, True) for remote in (False, True)] + [hall(False), hall(True), fixture(True), fixture(False), fixture(True, True), fixture(False, True), fixture(True, table=True)])
     containers = group("CONT", [chest_base()])
-    quests = group("QUST", [quest(), merchant_quest(), merchant_quest(True)])
+    quests = group("QUST", [quest(), merchant_quest(), merchant_quest(True), merchant_quest(network=True)])
     cells = storage_cell_tree()
     # Records (ACTI, CONT, QUST, CELL, stock chests, browse chest) + groups (4 top-level + block, sub-block,
     # cell children, persistent children).
-    num_records = 15 + STOCK_SLOTS + 1 + 4 + 4
+    num_records = 16 + STOCK_SLOTS + 1 + 4 + 4
     return header(num_records + len(COMMANDS) + 2) + command_globals() + activators + containers + quests + cells
 
 

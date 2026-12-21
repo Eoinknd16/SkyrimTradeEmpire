@@ -6,7 +6,7 @@
 // The world side of shops: stalls in towns, stock chests, gold, and the stock rules.
 namespace ECO::Shops
 {
-	inline constexpr std::uint32_t kStockSlots = 8;     // stock chests in the plugin (make_esp.py STOCK_SLOTS)
+	inline constexpr std::uint32_t kStockSlots = Enterprise::slots;     // stock chests in the plugin (make_esp.py STOCK_SLOTS)
 	inline constexpr std::int32_t  kLicenseCost = 1000; // trade license, once per hold, from its steward
 	inline constexpr std::int32_t  kStallPermit = 300;  // gold to set up a market stall
 	inline constexpr std::int32_t  kStallWeeklyFee = 25;
@@ -20,6 +20,11 @@ namespace ECO::Shops
 	void GuideTick();
 	bool LocateRival(unsigned index);
 	bool AtRival(unsigned index);
+	bool SurveyBranch(unsigned index);
+	bool InsideBranch(unsigned index);
+	std::uint32_t Commission(unsigned index);
+	void Supply(Shop& destination, std::uint32_t hour);
+	void Remit();
 	bool CanPurchase(const Shop& shop);
 	// Call after a save loads or a new game starts.
 	void OnGameReady();

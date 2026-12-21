@@ -1,3 +1,4 @@
+#include "Enterprise.h"
 #include "Rivals.h"
 #include "Sites.h"
 #include "Contracts.h"
@@ -159,8 +160,63 @@ static void TestRivals()
 		direct.Sign(0,Share::Owner,102,8000) && direct.DemandBonus(Hold::Whiterun)==5,"direct buyout");
 }
 
+static void TestEnterprise()
+{
+	using namespace ECO;
+	using namespace ECO::Enterprise;
+	for (unsigned i=0;i<slots;++i) {
+		Check(Chest(i)!=0 && Chest(i)!=0x820,"stock isolated from party preview");
+		for (unsigned j=0;j<i;++j) Check(Chest(i)!=Chest(j),"unique chest");
+	}
+	Check(!Chest(slots) && Chest(0)==0x810 && Chest(7)==0x817 && Chest(17)==0x839,"stable stock room IDs");
+	for (int stock=0;stock<=25;++stock) for (int available=0;available<=35;++available) {
+		const int moved=Load(available,stock,true);
+		Check(moved>=0 && moved<=10 && (!moved || (available-moved>=5 && stock+moved<=20)) &&
+			!Load(available,stock,false),"delivery capacity, reserve and cap");
+	}
+	Check(Load(50,0,true)==10 && Load(13,0,true)==8 && Load(100,19,true)==1,"shipment size");
+	Check(Fee(Hold::Rift,Hold::Rift)==5 && Fee(Hold::Rift,Hold::Reach)==20,"freight");
+	Order r{4,Category::Food,50};
+	Check(r.Valid(),"open order");
+	r.Finish(50,Report::Delivered,10);
+	Check(r.Valid() && r.due==74 && r.last==10,"delivery cadence");
+	r.Finish(75,Report::Funds);
+	Check(r.Valid() && r.due==99 && !r.last,"failed delivery retries");
+	r.status=static_cast<Report>(77);
+	Check(!r.Valid(),"reject unknown status");
+	Reach network;
+	Check(network.Step()==10,"start network");
+	network.Include(Hold::Whiterun,5,false);
+	Check(network.Step()==20,"first branch");
+	network.Include(Hold::Whiterun,995,false);
+	Check(network.Step()==30 && network.Cities()==1 && !network.Bonus(),"same city");
+	network.upgrades=1;
+	Check(network.Step()==40,"improved branch");
+	network.Include(Hold::Eastmarch,1000,false);
+	Check(network.Step()==50 && network.Bonus()==10,"regional network");
+	network.Include(Hold::Rift,8000,false);
+	Check(network.Step()==60,"network revenue");
+	network.Include(Hold::Haafingar,0,false);
+	network.Include(Hold::Reach,0,false);
+	Check(network.Step()==100 && network.Bonus()==20,"five city network");
+	for (unsigned i=0;i<Rivals::none;++i) {
+		Check(House(Rivals::City(i),1+i%2)==i,"branch venue mapping");
+		Rivals::Book b;
+		auto& c=b.competition[i];
+		Check(!c.Compete(1,2700),"pressure accumulates");
+		c.Midnight(24);
+		Check(c.pressure==2600 && c.Compete(25,400) && !c.Compete(26,3000),"cooling and receivership");
+		Check(b.DistressedCount(Rivals::City(i),26)==1 && !b.DistressedCount(Rivals::City(i),193),"end time");
+		Check(b.Start(i,25) && b.Sale(25,Rivals::City(i),Rivals::firms[i].goods,2000),"influence window");
+		const auto quote=b.Quote(i,Rivals::Share::Owner,26);
+		Check(quote==Rivals::firms[i].price*7/10 && !b.Sign(i,Rivals::Share::Owner,193,quote),"discount and stale offers");
+		Check(b.Sign(i,Rivals::Share::Owner,30,quote) && !c.until && b.Valid(),"purchase restores house");
+	}
+}
+
 int main()
 {
+	TestEnterprise();
 	TestRivals();
 	TestGuild();
 	using namespace ECO::Sites;

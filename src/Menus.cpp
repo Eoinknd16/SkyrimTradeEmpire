@@ -209,26 +209,9 @@ namespace ECO::Menus
 			});
 		}
 
-		void Guild()
-		{
-			auto& state = State::Get();
-			std::vector<std::uint64_t> ids;
-			std::vector<std::string> buttons;
-			std::int64_t tills = 0, debt = 0;
-			for (const auto& shop : state.shops) {
-				tills += shop.till;
-				debt += shop.debt;
-				ids.push_back(shop.uid);
-				buttons.push_back(ShopTitle(shop) + (shop.job.due ? " *" : ""));
-			}
-			buttons.emplace_back("Back");
-			const auto body = std::format("Guild contracts\nAll tills: {} gold   Debts: {} gold\n{}", tills, debt,
-				ids.empty() ? "Open a stall to start taking contracts." : "Choose a business. * marks an active job.");
-			Show(body, buttons, [ids](std::uint8_t n) {
-				if (n < ids.size()) Jobs(ids[n]);
-				else if (n == ids.size()) Trade();
-			});
-		}
+		void Guild();
+		void Empire();
+		void Logistics(std::uint64_t uid);
 
 		void ShowMarketReport(Hold a_hold, bool a_secondPage = false)
 		{
@@ -567,7 +550,7 @@ namespace ECO::Menus
 		void MoveBusiness(std::uint32_t id)
 		{
 			auto* shop = State::Get().FindShop(id);
-			if (shop) ChooseSite(shop->hold, shop->tier, shop->type, shop->uid);
+			if (shop && !shop->branch) ChooseSite(shop->hold, shop->tier, shop->type, shop->uid);
 		}
 
 		// Your business from the hotkey when away, including a safe missing-stall repair.
@@ -575,6 +558,17 @@ namespace ECO::Menus
 		{
 			const auto id = a_shop.id;
 			std::string body = ShopSummary(a_shop);
+			if (a_shop.branch) {
+				const auto i=a_shop.HouseIndex();
+				body+="\nVisit the branch inside. To refresh its address, stand outside the same entrance.";
+				Choices menu;
+				menu.Add("Ledger",[id]{ ShowLedger(id); });
+				menu.Add("Supply",[uid=a_shop.uid]{ Logistics(uid); });
+				menu.Add("Find door",[i]{ Notify(Shops::SurveyBranch(i)?"Branch address refreshed.":"Stand outside the original entrance."); });
+				menu.Add("Back",Businesses);
+				menu.Open(body);
+				return;
+			}
 			if (!Shops::Address(a_shop) || (a_shop.venue && !a_shop.venueCell)) {
 				body += "\n\nYour counter reference is missing. Restore it outdoors in the original city; stock and money are preserved.";
 				Show(body, { "Choose site", "Sales ledger", "Back" }, [id](std::uint8_t button) {
@@ -833,7 +827,10 @@ namespace ECO::Menus
 					"\nFurniture packed. Choose Furniture to set it out for free.";
 			}
 			if (shop->tier == Tier::Stall) menu.Add("Choose site", [id] { MoveBusiness(id); });
-			else body += "\nTo relocate, step outside and select this business.";
+			else if (shop->branch) {
+				menu.Add("Supply",[uid=shop->uid]{ Logistics(uid); });
+				menu.Add("House",[i=shop->HouseIndex()]{ RivalHouse(i); });
+			} else body += "\nTo relocate, step outside and select this business.";
 			if (shop->tier == Tier::ShopBuilding) menu.Add("Improvements", [id] { PropertyMenu(id); });
 			else {
 				if (shop->tier == Tier::Storefront && !State::Get().OwnedShop())
@@ -1044,7 +1041,7 @@ namespace ECO::Menus
 			auto* lease = s.Storefront();
 			body += std::format("Visit your rented counter and choose Premises > Buy shop.\nXP {}/1500   Sales {}/5000\nReputation {}/40   Debt {}\nDeed: 10,000 gold.",s.xp,lease->lifetimeSales,static_cast<int>(lease->reputation),lease->debt);
 		} else if (step == 90) body += "At your owned counter, choose Premises > Improvements and install one upgrade.";
-		else body += "Charter complete. Your business can now run three counters.";
+		else body += "Charter complete. Buy rival houses to expand through Businesses > Empire.";
 		Show(body, {"Next action", "Back"}, [step, city](std::uint8_t n) {
 			if (n == 1) OpenFromHotkey();
 			if (n || step != Shops::GuideStep()) return;
@@ -1156,7 +1153,7 @@ namespace ECO::Menus
 			for (unsigned i=city*2;i<city*2+2;++i) {
 				const auto& book=State::Get().rivals;
 				const auto share=book.branches[i].share;
-				const auto label=share==Share::Owner?"Owned":share==Share::Partner?"Partner":book.target==i?"Challenged":"Independent";
+				const auto label=share==Share::Owner?"Owned":share==Share::Partner?"Partner":book.competition[i].Distressed(Simulation::CurrentHour())?"Receivership":book.target==i?"Challenged":"Independent";
 				body+=std::format("\n{}   {}\n{}   {}",House(i).name,label,House(i).keeper,CategoryName(Rivals::firms[i].goods));
 				menu.Add(std::string(House(i).name),[i]{ RivalHouse(i); });
 			}
@@ -1253,7 +1250,14 @@ namespace ECO::Menus
 					!next.Sign(i,offer,now,cost)) { Notify("Terms changed. Review the agreement again."); return; }
 				if (!Shops::TakePlayerGold(cost)) { Notify("Not enough gold to sign."); return; }
 				s.rivals=next;
-				if (old==Share::Independent) s.rivalDoor=s.rivalCell=0;
+				if (old==Share::Independent) {
+					if (offer==Share::Owner && s.opening==Rivals::none && (!s.OwnedShop() || s.OwnedShop()->HouseIndex()!=i)) {
+						s.opening=i;
+						s.openingDoor=s.rivalDoor;
+						s.openingCell=s.rivalCell;
+					}
+					s.rivalDoor=s.rivalCell=0;
+				}
 				s.TownFor(Rivals::City(i)).Success();
 				s.AddLedger(now,0,-cost,std::format("{}: {}",House(i).name,offer==Share::Owner?"buyout":"partnership"));
 				RivalHouse(i);
@@ -1285,10 +1289,25 @@ namespace ECO::Menus
 		const auto now=Simulation::CurrentHour();
 		Choices menu;
 		auto body=std::format("{} in {}\n{}   {}\n",place.name,CityName(city),place.keeper,CategoryName(firm.goods));
+		if (b.share==Share::Independent) {
+			const auto& c=book.competition[i];
+			if (c.Distressed(now)) body+=std::format("Receivership: {}h left. Extra 10% off.\n",c.until-now);
+			else body+=std::format("Pressure: {}/3000 from local specialty sales.\n",c.pressure);
+		}
 		if (b.share!=Share::Independent) {
 			body+=std::format("\n{}   {} gold in vault\nLast payment: {}   Next in {} hours\n{} weeks paid. Vault limit 50,000.",
 				b.share==Share::Owner?"Owned":"Partner",GoldText(b.balance),b.last,b.due>now?b.due-now:0u,b.weeks);
 			if (b.share==Share::Owner) {
+				if (auto* office=s.BranchAt(i)) menu.Add("Counter",[id=office->id]{ OpenShop(id); });
+				else {
+					body+=s.opening==i ? "\nEnter and sign to open your branch." : "\nRegister a branch outside the entrance.";
+					menu.Add(Shops::InsideBranch(i)?"Sign papers":"Open branch",[i]{ OpenBranch(i); });
+					if (s.opening==i) menu.Add("File later",[i]{
+						auto& state=State::Get();
+						if (state.opening==i) state.ClearOpening();
+						RivalHouse(i);
+					});
+				}
 				body+=std::format("\n{}   Local demand +{}",policies[static_cast<unsigned>(b.policy)],book.DemandBonus(city));
 				if (now<b.lockedUntil) body+="\nPolicy locked until next payment.";
 				else menu.Add("Management",[i]{ SetPolicy(i); });
@@ -1325,7 +1344,7 @@ namespace ECO::Menus
 				});
 			});
 		} else {
-			body+=std::format("\nBuyout: {} gold   Base profit: {} weekly\nPartnership: {} gold for 25% of profits.\n",GoldText(firm.price),firm.weekly,GoldText(firm.price*3/10));
+			body+=std::format("\nList price: {} gold   Base profit: {} weekly\nPartnership: {} gold for 25% of profits.\n",GoldText(firm.price),firm.weekly,GoldText(firm.price*3/10));
 			if (book.target!=Rivals::none) body+="Finish your active challenge first.";
 			else if (!s.HasLicense(city)) {
 				body+="You need a local trade license.";
@@ -1346,8 +1365,200 @@ namespace ECO::Menus
 		menu.Open(body);
 	}
 
+	void OpenBranch(unsigned index)
+	{
+		auto& s=State::Get();
+		if (index>=Rivals::none || s.rivals.branches[index].share!=Share::Owner) return;
+		const auto& place=House(index);
+		if (auto* existing=s.BranchAt(index)) { OpenShop(existing->id); return; }
+		if (auto* primary=s.OwnedShop(); primary && primary->HouseIndex()==index) {
+			Show("Your personal deed already covers this room. You can move the main shop from outside to free the room for a branch.",
+				{"Main shop","Back"},[index,id=primary->id](std::uint8_t n){ if (!n) OpenShop(id); else RivalHouse(index); });
+			return;
+		}
+		if (!Shops::InsideBranch(index)) {
+			if (!Shops::SurveyBranch(index)) {
+				Show(std::format("Visit {} in {}. Stand outside the entrance and select Open branch again. Check your city license.",
+					place.name,CityName(Rivals::City(index))),{"Back"},[index](std::uint8_t){ RivalHouse(index); });
+				return;
+			}
+			Show(std::format("Papers drawn up for {}.\nEnter the building and speak to {} or select Sign papers under F10. You can track By Road and River.",place.name,place.keeper),
+				{"Close"},[](std::uint8_t){});
+			return;
+		}
+		auto* lease=s.Storefront();
+		const bool convert=lease && lease->HouseIndex()==index;
+		const auto old=convert ? lease->uid : 0;
+		const auto cell=s.openingCell;
+		const auto body=std::format("Branch charter   {}\n{}\nNo fee or rent. Taxes and hired staff still apply. The branch stays at this address. The keeper continues trading.",place.name,
+			convert ? "Make your lease permanent. Keep stock, contracts, debts and takings. This frees your lease slot." :
+			"Open a permanent counter with separate stock, prices and a till.");
+		Show(body,{"Sign papers","Later"},[index,old,cell](std::uint8_t n){
+			if (n) return;
+			auto& state=State::Get();
+			auto* current=state.Storefront();
+			if (cell!=state.openingCell || (current && current->HouseIndex()==index ? current->uid : 0)!=old) {
+				Notify("The agreement has changed. Check the papers again."); return;
+			}
+			const auto id=Shops::Commission(index);
+			if (id) OpenShop(id);
+			else Notify("Could not register this room. Check the entrance, license and existing deed.");
+		});
+	}
+
 	namespace
 	{
+		std::string CounterName(const Shop& shop)
+		{
+			if (shop.branch) return std::string(House(shop.HouseIndex()).name);
+			return shop.tier==Tier::Stall ? "My stall" : shop.tier==Tier::Storefront ? "My storefront" : "My shop";
+		}
+
+		enum class Directory { Counters, Jobs, Deliveries };
+		void DirectoryPage(Directory mode, unsigned first=0)
+		{
+			const auto& s=State::Get();
+			std::vector<const Shop*> entries;
+			for (const auto& shop:s.shops)
+				if (mode!=Directory::Deliveries || shop.branch) entries.push_back(&shop);
+			Choices menu;
+			if (first>=entries.size()) first=0;
+			const auto end=std::min(first+4,static_cast<unsigned>(entries.size()));
+			std::string body=mode==Directory::Jobs?"Guild contracts":mode==Directory::Deliveries?"Supply orders":"Counters";
+			if (entries.empty()) body+=mode==Directory::Deliveries ? "\nRegister a branch first." : "\nOpen your first stall to begin.";
+			for (auto j=first;j<end;++j) {
+				const auto& shop=*entries[j];
+				auto name=CounterName(shop);
+				body+=std::format("\n{}   {}\n",name,CityName(shop.hold));
+				if (mode==Directory::Jobs) body+=shop.job.due ? "Contract active" : "View offers";
+				else if (mode==Directory::Deliveries) body+=shop.order.source ?
+					std::format("{}   {}",CategoryName(shop.order.goods),Enterprise::reports[static_cast<unsigned>(shop.order.status)]) : "No order";
+				else {
+					body+=std::format("{} gold",GoldText(shop.till));
+					if (shop.debt) body+="   Owes "+GoldText(shop.debt);
+					if (shop.venue && !shop.branch) body+="   "+std::string(House(shop.HouseIndex()).name);
+				}
+				menu.Add(name,[mode,uid=shop.uid]{
+					auto* current=State::Get().FindShopByUid(uid);
+					if (!current) return;
+					if (mode==Directory::Jobs) Jobs(uid);
+					else if (mode==Directory::Deliveries) Logistics(uid);
+					else OpenShop(current->id);
+				});
+			}
+			if (entries.size()>4) menu.Add(end<entries.size()?"Next":"First page",[mode,end]{ DirectoryPage(mode,end); });
+			menu.Add("Back",[mode]{
+				if (mode==Directory::Jobs) Trade();
+				else if (mode==Directory::Deliveries) Empire();
+				else Businesses();
+			});
+			menu.Open(body);
+		}
+
+		void OrderGoods(std::uint64_t uid,std::uint64_t source,unsigned first=0)
+		{
+			auto& s=State::Get();
+			auto* branch=s.FindShopByUid(uid);
+			auto* origin=s.FindShopByUid(source);
+			if (!branch || !branch->branch || !origin || origin->branch) return;
+			const int fee=Enterprise::Fee(origin->hold,branch->hold);
+			Choices menu;
+			const auto end=std::min(first+4,static_cast<unsigned>(kCategoryCount));
+			for (auto j=first;j<end;++j) {
+				const auto goods=static_cast<Category>(j);
+				menu.Add(std::string(CategoryName(goods)),[uid,source,goods,fee]{
+					Show(std::format("{}   {} gold per successful delivery\nEvery 24 hours send up to 10 ordinary items. Leave 5 of that item behind. Stop at 20 in this category. This replaces any existing order.",
+						CategoryName(goods),fee),{"Start order","Cancel"},[uid,source,goods,fee](std::uint8_t n){
+						if (!n) {
+							auto& state=State::Get();
+							auto* dest=state.FindShopByUid(uid);
+							auto* src=state.FindShopByUid(source);
+							if (!dest || !dest->branch || !src || src->branch || Enterprise::Fee(src->hold,dest->hold)!=fee) return;
+							dest->order={source,goods,Simulation::CurrentHour()+24};
+						}
+						Logistics(uid);
+					});
+				});
+			}
+			menu.Add(end<kCategoryCount?"More":"First page",[uid,source,end]{ OrderGoods(uid,source,end<kCategoryCount?end:0); });
+			menu.Add("Back",[uid]{ Logistics(uid); });
+			menu.Open(std::format("From {} to {}\nChoose a category.",CounterName(*origin),CounterName(*branch)));
+		}
+
+		void Logistics(std::uint64_t uid)
+		{
+			auto& state=State::Get();
+			auto* shop=state.FindShopByUid(uid);
+			if (!shop || !shop->branch) return;
+			const auto& r=shop->order;
+			auto body=CounterName(*shop)+"   Supply\n";
+			Choices menu;
+			if (r.source) {
+				const auto* src=state.FindShopByUid(r.source);
+				const auto now=Simulation::CurrentHour();
+				body+=std::format("{} from {}   Next in {}h\n{}   Last load: {}\n",CategoryName(r.goods),src?CounterName(*src):"closed shop",
+					r.due>now?r.due-now:0u,Enterprise::reports[static_cast<unsigned>(r.status)],r.last);
+				menu.Add("Stop order",[uid]{
+					if (auto* current=State::Get().FindShopByUid(uid)) current->order={};
+					Logistics(uid);
+				});
+			}
+			body+="\nSelect a source. The sender pays from its till. Only plain stock travels.";
+			for (const auto& src:state.shops) if (!src.branch) {
+				menu.Add(std::format("{} ({}g)",CounterName(src),Enterprise::Fee(src.hold,shop->hold)),
+					[uid,source=src.uid]{ OrderGoods(uid,source); });
+			}
+			menu.Add("Back",[]{ DirectoryPage(Directory::Deliveries); });
+			menu.Open(body);
+		}
+
+		void Empire()
+		{
+			auto& state=State::Get();
+			const auto reach=state.Network();
+			Choices menu;
+			int clerks=0,orders=0;
+			std::int64_t available=0;
+			for (const auto& shop:state.shops) if (shop.branch) {
+				if (shop.order.source) ++orders;
+				if (shop.property.Has(Merchant::Clerk) && !shop.debt) {
+					++clerks;
+					available+=std::max(0,shop.till-150);
+				}
+			}
+			auto body=std::format("By Road and River\n{} branches in {}/5 cities   Demand +{}\nSales {} gold   {} supply orders\n{} clerks can send {} gold.\n",
+				reach.count,reach.Cities(),reach.Bonus(),GoldText(reach.sold),orders,clerks,GoldText(available));
+			if (state.opening<Rivals::none) {
+				const auto i=state.opening;
+				body+="\nEnter "+std::string(House(i).name)+" and sign.";
+				menu.Add("Sign papers",[i]{ OpenBranch(i); });
+			} else {
+				switch(reach.Step()) {
+				case 10: body+="\nChoose a fully owned house and register its counter."; break;
+				case 20: body+="\nSell 1,000 gold through your branches."; break;
+				case 30: body+="\nInstall one branch improvement."; break;
+				case 40: body+="\nExpand into a second city."; break;
+				case 50: body+="\nReach 10,000 gold in branch sales."; break;
+				case 60: body+="\nOpen branches in all five cities."; break;
+				default: body+="\nYour network spans Skyrim."; break;
+				}
+			}
+			menu.Add("Rival houses",Houses);
+			menu.Add("Supply orders",[]{ DirectoryPage(Directory::Deliveries); });
+			if (available) menu.Add("Remit gold",[]{
+				Show("Collect surplus takings from debt-free branches with clerks? Each keeps 150 gold for wages. Up to one million per collection.",
+					{"Collect","Back"},[](std::uint8_t n){ if (!n) Shops::Remit(); Empire(); });
+			});
+			menu.Add("Counters",[]{ DirectoryPage(Directory::Counters); });
+			menu.Add("Back",Businesses);
+			menu.Open(body);
+		}
+	}
+
+	namespace
+	{
+		void Guild() { DirectoryPage(Directory::Jobs); }
+
 		void OpenStall()
 		{
 			if (auto* stall = State::Get().StallOf()) { OpenShop(stall->id); return; }
@@ -1362,30 +1573,19 @@ namespace ECO::Menus
 				});
 		}
 
-		std::string BusinessName(Tier tier)
-		{
-			return tier == Tier::Stall ? "My stall" : tier == Tier::Storefront ? "My storefront" : "My shop";
-		}
-
 		void Businesses()
 		{
-			auto& state = State::Get();
+			auto& state=State::Get();
 			Choices menu;
-			std::string body = "Businesses\n";
-			for (const auto& shop : state.shops) {
-				auto name = BusinessName(shop.tier);
-				body += std::format("\n{}   {} gold\n{}", name, GoldText(shop.till), CityName(shop.hold));
-				if (shop.venue) {
-					const auto& place = Sites::markets[static_cast<unsigned>(shop.hold)][shop.venue-1];
-					body += std::format("   {} {}",shop.tier == Tier::Stall ? "outside" : "inside",place.name);
-				}
-				menu.Add(name, [id = shop.id] { OpenShop(id); });
-			}
-			if (!state.StallOf()) menu.Add("Open stall", OpenStall);
-			if (!state.Storefront()) menu.Add(state.draft ? "Review lease" : "Rent storefront", Lease);
-			if (state.shops.empty()) body += "\nStart with a stall in a licensed city.";
-			else if (state.Storefront() && !state.OwnedShop()) body += "\nTo buy a shop, visit your storefront and open Premises.";
-			menu.Add("Back", OpenFromHotkey);
+			const auto reach=state.Network();
+			auto body=std::format("Businesses\n{} counters   {} branches   {} cities in the network",state.shops.size(),reach.count,reach.Cities());
+			if (!state.shops.empty()) menu.Add("Counters",[]{ DirectoryPage(Directory::Counters); });
+			if (!state.StallOf()) menu.Add("Open stall",OpenStall);
+			if (!state.Storefront()) menu.Add(state.draft?"Review lease":"Rent storefront",Lease);
+			menu.Add("Empire",Empire);
+			if (state.shops.empty()) body+="\nStart with a stall in a licensed city.";
+			else if (state.Storefront() && !state.OwnedShop()) body+="\nTo buy a deed, visit your storefront and open Premises.";
+			menu.Add("Back",OpenFromHotkey);
 			menu.Open(body);
 		}
 
@@ -1423,8 +1623,10 @@ namespace ECO::Menus
 			body += std::format("\n{}: {} gold", state.shops.size() == 1 ? "Till" : "All tills", GoldText(gold));
 			if (debt) body += "   Owed: " + GoldText(debt) + " gold";
 		}
-		if (local) {
-			menu.Add(BusinessName(local->tier), [id = local->id] { OpenShop(id); });
+		if (state.opening<Rivals::none && Shops::InsideBranch(state.opening)) {
+			menu.Add("Sign papers",[i=state.opening]{ OpenBranch(i); });
+		} else if (local) {
+			menu.Add(CounterName(*local), [id = local->id] { OpenShop(id); });
 			if (local->venue) {
 				const auto& place = Sites::markets[static_cast<unsigned>(local->hold)][local->venue-1];
 				body += std::format("\nHere: {}", place.name);
@@ -1440,9 +1642,9 @@ namespace ECO::Menus
 			if (!ref) body += "\nSet up under Premises > Furniture.";
 			else if (!ref->Get3D()) body += "\nModel missing. Check Premises > Furniture.";
 		}
-		else if (!local && state.shops.size() == 1) {
+		else if (!local && !Shops::InsideBranch(state.opening) && state.shops.size() == 1) {
 			const auto& only = state.shops.front();
-			menu.Add(BusinessName(only.tier), [id = only.id] { OpenShop(id); });
+			menu.Add(CounterName(only), [id = only.id] { OpenShop(id); });
 			body += "\nAway from your counter. Open it for directions and sales.";
 		}
 		menu.Add("Businesses", Businesses);

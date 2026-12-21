@@ -6,6 +6,7 @@
 #include "Caravan.h"
 #include "Contracts.h"
 #include "Rivals.h"
+#include "Enterprise.h"
 
 // Everything the mod keeps in the save (SKSE co-save). Game thread only.
 namespace ECO
@@ -21,6 +22,9 @@ namespace ECO
 	struct Shop
 	{
 		Merchant::Property property;
+		bool branch{};
+		Enterprise::Order order{};
+		unsigned HouseIndex() const { return Enterprise::House(hold,venue); }
 		Contracts::Job job;
 		Trader::Type type{ Trader::Type::General };
 		std::uint32_t id{ 0 };              // local id (menus, ledger)
@@ -139,9 +143,25 @@ namespace ECO
 		std::uint8_t guideCity{ 255 }; // inactive until selected in F10
 		std::uint8_t advice{};
 		std::optional<LeaseDraft> draft;
+		unsigned opening{Rivals::none};
+		RE::FormID openingDoor{}, openingCell{};
+		void ClearOpening() { opening=Rivals::none; openingDoor=openingCell=0; }
+		Shop* BranchAt(unsigned i)
+		{
+			if (i<Rivals::none)
+				for (auto& shop:shops) if (shop.branch && shop.HouseIndex()==i) return &shop;
+			return nullptr;
+		}
+		Enterprise::Reach Network() const
+		{
+			Enterprise::Reach result;
+			for (const auto& shop:shops)
+				if (shop.branch) result.Include(shop.hold,shop.lifetimeSales,shop.property.flags!=0);
+			return result;
+		}
 		Shop* OwnedShop()
 		{
-			for (auto& s : shops) if (s.tier == Tier::ShopBuilding) return &s;
+			for (auto& s : shops) if (s.tier == Tier::ShopBuilding && !s.branch) return &s;
 			return nullptr;
 		}
 		Shop* Storefront()
