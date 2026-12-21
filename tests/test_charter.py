@@ -21,9 +21,24 @@ def records(data):
 
 def test_charter():
     entries = list(records(make_esp.build()))
-    assert struct.unpack_from("<II", entries[0][2], 10) == (len(entries)-1, 0x826)
+    assert struct.unpack_from("<II", entries[0][2], 10) == (len(entries)-1, 0x83A)
+    refs = [fid & 0xFFFFFF for sig, fid, data in entries if sig == b"REFR"]
+    assert sorted(refs) == [*range(0x810,0x818),0x820,*range(0x830,0x83A)]
     counters = {fid: data for sig, fid, data in entries if sig == b"ACTI"}
-    assert len(counters) == 6
+    assert len(counters) == 11
+    assert b"TE_TableMarketDesk" in counters[0x100082A]
+    for local, name, bounds in [(0x826, "MarketDesk", (-35, -18, 0, 35, 18, 82)),
+                                 (0x827, "CountingBox", (-14, -11, 0, 14, 10, 17))]:
+        record = counters[0x1000000 | local]
+        assert ("TradeEmpire\\" + name + ".nif").encode() + bytes(1) in record
+        assert struct.pack("<6h", *bounds) in record
+        asset = (Path(__file__).resolve().parents[1] / "package/Meshes/TradeEmpire" / (name + ".nif")).read_bytes()
+        assert asset.startswith(b"Gamebryo File Format") and b"bhkCollisionObject" in asset
+        assert b"bhkConvexVerticesShape" in asset and b"BSTriShape" in asset
+        assert b"BSFadeNode" in asset and b"BSLightingShaderProperty" in asset
+        assert asset.count(struct.pack("<II", 0x80000301,0x19)) == (5 if local == 0x826 else 3)
+        assert b"TE_Plain" + name.encode() in counters[0x1000000 | (local+2)]
+        assert b"brass.dds" in asset and b"oak.dds" in asset
     for local in (0x807, 0x808):
         assert b"TradeEmpire\\Hall.nif" in counters[0x1000000 | local]
     mesh = (Path(__file__).resolve().parents[1] / "package/Meshes/TradeEmpire/Hall.nif").read_bytes()
@@ -36,7 +51,14 @@ def test_charter():
         assert model + bytes(1) in record
         assert struct.pack("<6h", -width, -128, 0, width, 128, 256) in record
     quests = {fid: data for sig, fid, data in entries if sig == b"QUST"}
-    assert sorted(quests) == [0x1000800, 0x1000825]
+    assert sorted(quests) == [0x1000800, 0x1000825, 0x100082B, 0x100082C]
+    network = quests[0x100082C]
+    assert b"Network" + bytes([5,1,1]) in network and b"By Road and River" in network
+    assert network.count(b"QOBJ") == network.count(b"QSTA") == 6
+    rival = quests[0x100082B]
+    assert b"TradeEmpire_Guide" in rival and b"Rival" + bytes([5,1,1]) in rival
+    assert rival.count(b"QOBJ") == rival.count(b"QSTA") == 2
+    assert b"A Rival's Price" in rival and b"TE_RivalHouses" in rival
     data = quests[0x1000825]
     objectives, markers = [], []
     while data:
@@ -51,7 +73,7 @@ def test_charter():
             assert field == bytes(8)
             markers.append(objectives[-1])
     assert objectives == list(range(10, 100, 10))
-    assert markers == [10, 30, 40, 60, 70, 80, 90]
+    assert markers == list(range(10, 100, 10))
 
 
 if __name__ == "__main__":

@@ -1,3 +1,5 @@
+#include "Enterprise.h"
+#include "Rivals.h"
 #include "Sites.h"
 #include "Contracts.h"
 #include <cstring>
@@ -103,11 +105,155 @@ namespace
 	}
 }
 
+static void TestRivals()
+{
+	using namespace ECO;
+	using namespace ECO::Rivals;
+	Book book;
+	Check(book.Valid() && !book.Start(none,1),"empty and invalid rival");
+	for (unsigned i=0;i<none;++i) {
+		auto& branch=book.branches[i];
+		const auto city=City(i);
+		const auto goods=firms[i].goods;
+		const auto away=city==Hold::Whiterun?Hold::Rift:Hold::Whiterun;
+		auto other=goods==Category::Misc?Category::Food:Category::Misc;
+		Check(book.Start(i,100) && !book.Start(i,101),"one challenge");
+		Check(!book.Sale(100,city,goods,-1) && !book.points,"no negative sales");
+		Check(!book.Sale(101,away,other,100) && book.points==100,"export sales");
+		Check(!book.Sale(102,city,other,100) && book.points==300,"local boost");
+		Check(!book.Sale(102,away,goods,150) && book.points==600,"specialty boost");
+		Check(!book.Quote(i,Share::Partner,102),"no early shares");
+		Check(book.Sale(103,city,goods,800) && book.points==goal,"local specialty");
+		Check(book.Quote(i,Share::Owner,103)==firms[i].price,"standard price");
+		Check(!book.Sale(104,city,goods,INT32_MAX) && book.points==cap,"cap influence and notify once");
+		Check(!book.Sign(i,Share::Owner,104,firms[i].price),"reject stale price");
+		Check(!book.Quote(i,Share::Owner,book.deadline) && book.Expire(book.deadline),"deadline exclusive");
+		Check(book.Start(i,500) && book.Sale(500,city,goods,2000),"retry");
+		const auto cost=book.Quote(i,Share::Partner,501);
+		Check(cost==firms[i].price*24/100 && book.Sign(i,Share::Partner,501,cost),"discounted stake");
+		Check(book.target==none && !book.Start(i,502) && book.Valid(),"partner is persistent");
+		Check(!branch.Credit(501,1) && branch.Credit(501+week,branch.Payout(i,0,false,10000,0)),"first week");
+		Check(branch.balance==firms[i].weekly/4 && !branch.Credit(501+week,9),"no duplicate payment");
+		Check(book.Start((i+1)%none,800)==(i+1<none),"parallel negotiation");
+		const int rest=book.Quote(i,Share::Owner,800);
+		Check(rest==firms[i].price*7/10 && book.Sign(i,Share::Owner,800,rest),"purchase remainder");
+		Check(!book.Sign(i,Share::Owner,800,rest) && book.target==(i+1<none?i+1:none),"preserve other challenge");
+		book.Clear();
+		Check(branch.Collect()==firms[i].weekly/4 && !branch.Collect(),"collect once");
+		Check(branch.Manage(Policy::Speculate,800) && !branch.Manage(Policy::Network,801),"policy locked until next payment");
+		Check(!branch.Payout(i,25,true,12500,0) && branch.Payout(i,25,true,12500,1)>firms[i].weekly,"risk reward");
+		Check(branch.Credit(840,0) && branch.Manage(Policy::Network,841),"new cycle unlocks management");
+		Check(branch.Payout(i,0,false,10000,1)==firms[i].weekly/2,"network cost");
+		Check(book.DemandBonus(city)==20*(1+int(i%2)),"local demand only");
+		branch.balance=vault-5;
+		Check(branch.Credit(9000,100) && branch.balance==vault && branch.last==5 && branch.due>9000,"cap and skipped periods");
+		Check(book.Valid(),"complete valid book");
+	}
+	Book bad;
+	bad.target=999;
+	Check(!bad.Valid(),"invalid city");
+	bad.Clear();
+	bad.branches[3].policy=Policy::Speculate;
+	Check(!bad.Valid(),"independent management");
+	Book direct;
+	Check(direct.Start(0,100) && direct.Sale(101,Hold::Whiterun,Category::Misc,2000) &&
+		direct.Sign(0,Share::Owner,102,8000) && direct.DemandBonus(Hold::Whiterun)==5,"direct buyout");
+}
+
+static void TestEnterprise()
+{
+	using namespace ECO;
+	using namespace ECO::Enterprise;
+	for (unsigned i=0;i<slots;++i) {
+		Check(Chest(i)!=0 && Chest(i)!=0x820,"stock isolated from party preview");
+		for (unsigned j=0;j<i;++j) Check(Chest(i)!=Chest(j),"unique chest");
+	}
+	Check(!Chest(slots) && Chest(0)==0x810 && Chest(7)==0x817 && Chest(17)==0x839,"stable stock room IDs");
+	for (int stock=0;stock<=25;++stock) for (int available=0;available<=35;++available) {
+		const int moved=Load(available,stock,true);
+		Check(moved>=0 && moved<=10 && (!moved || (available-moved>=5 && stock+moved<=20)) &&
+			!Load(available,stock,false),"delivery capacity, reserve and cap");
+	}
+	Check(Load(50,0,true)==10 && Load(13,0,true)==8 && Load(100,19,true)==1,"shipment size");
+	Check(Fee(Hold::Rift,Hold::Rift)==5 && Fee(Hold::Rift,Hold::Reach)==20,"freight");
+	Order r{4,Category::Food,50};
+	Check(r.Valid(),"open order");
+	r.Finish(50,Report::Delivered,10);
+	Check(r.Valid() && r.due==74 && r.last==10,"delivery cadence");
+	r.Finish(75,Report::Funds);
+	Check(r.Valid() && r.due==99 && !r.last,"failed delivery retries");
+	r.status=static_cast<Report>(77);
+	Check(!r.Valid(),"reject unknown status");
+	Reach network;
+	Check(network.Step()==10,"start network");
+	network.Include(Hold::Whiterun,5,false);
+	Check(network.Step()==20,"first branch");
+	network.Include(Hold::Whiterun,995,false);
+	Check(network.Step()==30 && network.Cities()==1 && !network.Bonus(),"same city");
+	network.upgrades=1;
+	Check(network.Step()==40,"improved branch");
+	network.Include(Hold::Eastmarch,1000,false);
+	Check(network.Step()==50 && network.Bonus()==10,"regional network");
+	network.Include(Hold::Rift,8000,false);
+	Check(network.Step()==60,"network revenue");
+	network.Include(Hold::Haafingar,0,false);
+	network.Include(Hold::Reach,0,false);
+	Check(network.Step()==100 && network.Bonus()==20,"five city network");
+	for (unsigned i=0;i<Rivals::none;++i) {
+		Check(House(Rivals::City(i),1+i%2)==i,"branch venue mapping");
+		Rivals::Book b;
+		auto& c=b.competition[i];
+		Check(!c.Compete(1,2700),"pressure accumulates");
+		c.Midnight(24);
+		Check(c.pressure==2600 && c.Compete(25,400) && !c.Compete(26,3000),"cooling and receivership");
+		Check(b.DistressedCount(Rivals::City(i),26)==1 && !b.DistressedCount(Rivals::City(i),193),"end time");
+		Check(b.Start(i,25) && b.Sale(25,Rivals::City(i),Rivals::firms[i].goods,2000),"influence window");
+		const auto quote=b.Quote(i,Rivals::Share::Owner,26);
+		Check(quote==Rivals::firms[i].price*7/10 && !b.Sign(i,Rivals::Share::Owner,193,quote),"discount and stale offers");
+		Check(b.Sign(i,Rivals::Share::Owner,30,quote) && !c.until && b.Valid(),"purchase restores house");
+	}
+}
+
 int main()
 {
+	TestEnterprise();
+	TestRivals();
 	TestGuild();
 	using namespace ECO::Sites;
+	for (const auto* name : {"commontable01.nif", "commontablesquare02.nif", "nobletable.nif", "farmtable03.nif"})
+		Check(TableModel(name), "plain table model accepted");
+	for (const auto* name : {"", ".nif", "commontable01.dds", "commontablebroken01.nif", "alchemytable.nif", "commontable01.nif.bak"})
+		Check(!TableModel(name), "reject unrelated table assets");
+	Check(ModelScale(true,true,-32,-18,0,32,18,65)==1.f, "normal table fits unchanged");
+	Check(!ModelScale(false,true,-32,-18,0,32,18,65), "no outdoor table in a till slot");
+	Check(!ModelScale(true,true,-150,-80,0,150,80,65), "avoid toy sized table");
+	Check(!ModelScale(true,false,3,4,0,3,7,10), "ignore malformed bounds");
+	for (int x : {18,32,44,55,72,90}) for (int y : {15,20,28,40,58}) {
+		const float scale = ModelScale(true,true,-x,-y,-3,x-5,y,68);
+		Check(!scale || (x*scale<=34.001f && y*scale<=18.001f && 71*scale>=34.f &&
+			71*scale<=81.001f && scale<=1.f), "table fits the footprint and remains usable");
+	}
+	for (const auto& bay : bays) {
+		const float span=std::hypot(bay.side,bay.forward);
+		Check(InReach(true,span,span) && std::abs(bay.side)>120.f,"stand remains near door outside entry lane");
+		for (float angle : {0.f,1.3f,3.8f}) {
+			auto point = Offset({70,100,0},angle,bay.side,bay.forward);
+			Check(std::abs(std::hypot(point.x-70,point.y-100)-span)<.01f,"bay rotates with local street");
+		}
+	}
+	for (float d : reaches) Check(InReach(false,d,0),"cashbox placement depth");
+	Check(!InReach(true,55,222) && !InReach(true,260,90) && !InReach(true,450,255),"reject player overlap and doorway");
+	Check(Support(true,-12,-8) && !Support(true,-15,-9) && !Support(true,65,66),"stand support");
+	Check(Support(false,68,69) && !Support(false,0,0) && !Support(false,68,70) && !Support(false,109,110),"till must rest on table");
+	Check(!Support(false,68,67) && !Support(true,3,-1),"invalid sample range");
+
 	for (unsigned i=0; i<markets.size(); ++i) {
+		for (unsigned j=0; j<2; ++j) {
+			const auto& place = markets[i][j];
+			Check(!place.keeper.empty() && !place.pitch.empty(), "each venue has a keeper and frontage");
+			Check(Available(i,j,0x1A6F5,42), "no ground survey needed for existing premises");
+			Check(!Available(i,j,0,42) && !Available(i,j,1,0), "need exterior and destination");
+		}
 		Check(markets[i][0].key != markets[i][1].key, "two distinct market landmarks");
 		for (unsigned j=0; j<plots.size(); ++j) {
 			auto plot = plots[j];
@@ -119,6 +265,12 @@ int main()
 			Check(std::abs(turned.x-plot.forward)<0.01f && std::abs(turned.y+plot.side)<0.01f, "rotated market");
 		}
 	}
+	Check(!Available(5,0,5,6) && !Available(0,2,5,6), "unsupported venue");
+	Check(AtVenue(true,true,false,5,6,450) && !AtVenue(true,true,false,5,6,451), "frontage distance");
+	Check(!AtVenue(true,false,false,5,6,1) && !AtVenue(true,true,true,6,6,1), "pitch only in correct exterior");
+	Check(AtVenue(false,false,true,6,6,-1) && !AtVenue(false,false,true,5,6,0), "sign or stock only in exact interior");
+	Check(!AtVenue(false,true,false,6,6,1) && !AtVenue(false,false,true,0,0,1), "no door or missing cell access");
+	Check(Occupied(false,15,15,false) && !Occupied(false,15,15,true) && !Occupied(false,15,11,false), "separate pitch and shop rights");
 	Check(!Valid(0,6) && Level(50,55,false) && !Level(50,56,false), "cart slope limits");
 	Check(Level(-100,-90,true) && !Level(0,11,true) && !Level(1,0,true), "building slope limits");
 	Check(Inside(0,0,9,0) && !Inside(153,0,9,0) && !Inside(0,0,220,0), "counter indoors");

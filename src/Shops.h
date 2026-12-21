@@ -6,7 +6,7 @@
 // The world side of shops: stalls in towns, stock chests, gold, and the stock rules.
 namespace ECO::Shops
 {
-	inline constexpr std::uint32_t kStockSlots = 8;     // stock chests in the plugin (make_esp.py STOCK_SLOTS)
+	inline constexpr std::uint32_t kStockSlots = Enterprise::slots;     // stock chests in the plugin (make_esp.py STOCK_SLOTS)
 	inline constexpr std::int32_t  kLicenseCost = 1000; // trade license, once per hold, from its steward
 	inline constexpr std::int32_t  kStallPermit = 300;  // gold to set up a market stall
 	inline constexpr std::int32_t  kStallWeeklyFee = 25;
@@ -18,6 +18,13 @@ namespace ECO::Shops
 	std::uint8_t GuideCity();
 	int GuideStep();
 	void GuideTick();
+	bool LocateRival(unsigned index);
+	bool AtRival(unsigned index);
+	bool SurveyBranch(unsigned index);
+	bool InsideBranch(unsigned index);
+	std::uint32_t Commission(unsigned index);
+	void Supply(Shop& destination, std::uint32_t hour);
+	void Remit();
 	bool CanPurchase(const Shop& shop);
 	// Call after a save loads or a new game starts.
 	void OnGameReady();
@@ -31,8 +38,27 @@ namespace ECO::Shops
 		unsigned anchor, plot;
 		RE::NiPoint3 position;
 		float yaw;
+		RE::FormID cell{}; // nonzero for an existing venue
+
 	};
-	std::vector<Site> AvailableSites(Hold hold, Tier tier);
+	std::vector<Site> AvailableSites(Hold hold, Tier tier, std::uint64_t moving = 0);
+	RE::TESObjectREFR* Address(const Shop& shop);
+	void RequestLease(Hold city, Trader::Type type, const Site& site);
+	bool ReviewLease(std::string_view speaker = {});
+	void CancelLease();
+	struct FixtureSite {
+		unsigned index{};
+		RE::NiPoint3 position{};
+		float yaw{};
+	};
+	std::vector<FixtureSite> FixtureSites(const Shop& shop);
+	bool Fit(std::uint64_t uid, const FixtureSite& site, Sites::Style style);
+	Sites::Style CurrentStyle(const Shop& shop);
+	bool TableAvailable();
+	std::string FixtureStatus(const Shop& shop);
+	bool PlainAvailable(bool stand);
+	void Rebuild(std::uint64_t uid, Sites::Style style);
+	void Stow(std::uint64_t uid);
 	void RestoreStall(std::uint64_t uid, const Site& site);
 	RE::TESObjectREFR* StockChest(const Shop& a_shop);
 	RE::TESObjectREFR* Counter(const Shop& a_shop);

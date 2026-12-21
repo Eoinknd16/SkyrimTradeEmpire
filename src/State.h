@@ -5,6 +5,8 @@
 #include "Merchant.h"
 #include "Caravan.h"
 #include "Contracts.h"
+#include "Rivals.h"
+#include "Enterprise.h"
 
 // Everything the mod keeps in the save (SKSE co-save). Game thread only.
 namespace ECO
@@ -20,12 +22,18 @@ namespace ECO
 	struct Shop
 	{
 		Merchant::Property property;
+		bool branch{};
+		Enterprise::Order order{};
+		unsigned HouseIndex() const { return Enterprise::House(hold,venue); }
 		Contracts::Job job;
 		Trader::Type type{ Trader::Type::General };
 		std::uint32_t id{ 0 };              // local id (menus, ledger)
 		std::uint64_t uid{ 0 };             // party-wide id other players use to buy from it
 		Tier          tier{ Tier::Stall };
 		Hold          hold{ Hold::Whiterun };
+		// Borrowed references are read-only. Only counterRef belongs to the plugin.
+		RE::FormID venueDoor{}, venueCell{};
+		std::uint8_t venue{}; // 0 = free-standing, 1..2 = city landmark
 		RE::FormID    counterRef{ 0 };      // the stall/counter in the world (created reference)
 		std::uint8_t  stockSlot{ 0 };       // which stock chest in the storage cell
 		std::int32_t  till{ 0 };            // gold waiting to be collected
@@ -113,20 +121,47 @@ namespace ECO
 		{ 4, "Master merchant", 5000 },
 	} };
 
+	struct LeaseDraft
+	{
+		Hold city;
+		Trader::Type type;
+		unsigned anchor;
+		RE::FormID door, cell;
+	};
+
 	struct State
 	{
 		std::array<Contracts::Town, kHoldCount> towns{};
 		Contracts::Town& TownFor(Hold hold) { return towns.at(static_cast<std::size_t>(hold)); }
 		std::array<Contracts::Stake, Contracts::industries.size()> stakes{};
 		Caravan::Trip trip;
+		Rivals::Book rivals;
+		RE::FormID rivalDoor{}, rivalCell{};
 		std::uint32_t extraDays{};
 		bool bypassStorefront{};
 		bool bypassDeed{};
 		std::uint8_t guideCity{ 255 }; // inactive until selected in F10
 		std::uint8_t advice{};
+		std::optional<LeaseDraft> draft;
+		unsigned opening{Rivals::none};
+		RE::FormID openingDoor{}, openingCell{};
+		void ClearOpening() { opening=Rivals::none; openingDoor=openingCell=0; }
+		Shop* BranchAt(unsigned i)
+		{
+			if (i<Rivals::none)
+				for (auto& shop:shops) if (shop.branch && shop.HouseIndex()==i) return &shop;
+			return nullptr;
+		}
+		Enterprise::Reach Network() const
+		{
+			Enterprise::Reach result;
+			for (const auto& shop:shops)
+				if (shop.branch) result.Include(shop.hold,shop.lifetimeSales,shop.property.flags!=0);
+			return result;
+		}
 		Shop* OwnedShop()
 		{
-			for (auto& s : shops) if (s.tier == Tier::ShopBuilding) return &s;
+			for (auto& s : shops) if (s.tier == Tier::ShopBuilding && !s.branch) return &s;
 			return nullptr;
 		}
 		Shop* Storefront()
